@@ -1,12 +1,12 @@
 """The ReAct agent: Thought -> Action -> Observation, in a loop, with every tool you built.
 
-This is where phases 1 to 3 meet. The brain is a model (``brain="base"``, your phase-1
-RLM with ``brain="rlm"``, a thinking model with ``brain="thinking"``, or the remote vLLM model with ``brain="vllm"``); the hands are the
-phase-2 registry plus ``search_knowledge_base`` from phase 3; the loop is yours to write.
+This is where phases 1 to 3 meet. The brain is a model (brain="base", your phase-1
+RLM with brain="rlm", a thinking model with brain="thinking", or the remote vLLM model with brain="vllm"); the hands are the
+phase-2 registry plus search_knowledge_base from phase 3; the loop is yours to write.
 
-``ReActAgent.run`` is what ``POST /agent`` calls. Until it is implemented the endpoint
-answers 501. Reuse what you already have: ``tool_use.parser.parse_tool_calls`` to read
-the model's output, ``ToolRegistry.call`` to execute, ``ConversationMemory`` to keep the
+ReActAgent.run is what POST /agent calls. Until it is implemented the endpoint
+answers 501. Reuse what you already have: tool_use.parser.parse_tool_calls to read
+the model's output, ToolRegistry.call to execute, ConversationMemory to keep the
 history within budget.
 """
 
@@ -270,8 +270,8 @@ def _vllm_client():
 def _resolve_adapter() -> str:
     """Folder of the trained LoRA adapter (brain="rlm"), downloaded from the Hub if missing.
 
-    Same rule as ``rlm/inference.py``: ``ARCA_RLM_ADAPTER`` is the local folder and
-    ``ARCA_RLM_ADAPTER_REPO`` the Hub repo it is downloaded from when the folder does not exist.
+    Same rule as rlm/inference.py: ARCA_RLM_ADAPTER is the local folder and
+    ARCA_RLM_ADAPTER_REPO the Hub repo it is downloaded from when the folder does not exist.
     """
     adapter = BRAINS["rlm"]()
     if not adapter:
@@ -364,7 +364,7 @@ class ReActAgent:
         return self._models[brain]
 
     def system_prompt(self, max_steps: int, sheet: bool = False) -> str:
-        """``sheet`` adds the rules for the preparation sheet: only a run whose task asks for it."""
+        """sheet adds the rules for the preparation sheet: only a run whose task asks for it."""
         template = REACT_SYSTEM_PROMPT_FEWSHOT if self.few_shot else REACT_SYSTEM_PROMPT
         if sheet:
             template = template.replace("- You have at most", SHEET_RULES + "- You have at most", 1)
@@ -375,7 +375,7 @@ class ReActAgent:
     def generate(self, messages: list[dict], brain: str, thinking: bool | None = None) -> str:
         """One generation with the chosen brain.
 
-        ``thinking`` forces the chat template flag; by default only ``base`` does not think.
+        thinking forces the chat template flag; by default only base does not think.
         """
         if brain == "vllm":
             return self._generate_vllm(messages, thinking)
@@ -415,14 +415,14 @@ class ReActAgent:
         return name
 
     def _generate_vllm(self, messages: list[dict], thinking: bool | None = None) -> str:
-        """One generation against the vLLM server. Same contract as the local ``generate``.
+        """One generation against the vLLM server. Same contract as the local generate.
 
-        It uses ``/completions`` with the ChatML prompt written by hand, not
-        ``/chat/completions``: the server's chat endpoint parses ``<tool_call>`` blocks and
-        reasoning on its own and leaves ``content`` empty (``tool_calls`` too, because we send
-        no ``tools``), so the agent never saw the model's calls. Written like the Qwen template
-        does it: a ``tool`` message is a user turn with ``<tool_response>``. The model opens its
-        own ``<think>``, as the local brains do; with ``thinking=False`` the prompt ends with an
+        It uses /completions with the ChatML prompt written by hand, not
+        /chat/completions: the server's chat endpoint parses <tool_call> blocks and
+        reasoning on its own and leaves content empty (tool_calls too, because we send
+        no tools), so the agent never saw the model's calls. Written like the Qwen template
+        does it: a tool message is a user turn with <tool_response>. The model opens its
+        own <think>, as the local brains do; with thinking=False the prompt ends with an
         empty closed block instead.
         """
         parts = []
@@ -454,8 +454,8 @@ class ReActAgent:
     def _call_tool(self, name: str, arguments: dict) -> ToolCallRecord:
         """Run one tool call with a time limit. Never raises: a failure comes back as a record.
 
-        Tools marked ``requires_confirmation`` (side effects) only run if the user's task asked
-        for them (``self._requested``). Otherwise they are blocked and the model is told.
+        Tools marked requires_confirmation (side effects) only run if the user's task asked
+        for them (self._requested). Otherwise they are blocked and the model is told.
         """
         spec = self.registry.tools.get(name)
         if spec is not None and spec.requires_confirmation and name not in self._requested:
@@ -485,10 +485,10 @@ class ReActAgent:
         return box[0]
 
     def summarize(self, messages: list[dict], brain: str) -> str:
-        """Summarise old messages with the brain itself, for ``ConversationMemory.compress``.
+        """Summarise old messages with the brain itself, for ConversationMemory.compress.
 
         Thinking is off: a summary does not need a reasoning block and it would eat tokens.
-        If the model returns nothing usable (for example a ``<think>`` cut by the token limit),
+        If the model returns nothing usable (for example a <think> cut by the token limit),
         we fall back to the start of the history rather than lose it all.
         """
         history = "\n".join(f"{m['role']}: {m['content']}" for m in messages)
@@ -503,7 +503,7 @@ class ReActAgent:
         return summary
 
     def _model_label(self, brain: str) -> str:
-        """Which model answered, written like ``/rag`` does: base model (+ adapter)."""
+        """Which model answered, written like /rag does: base model (+ adapter)."""
         if brain == "vllm":
             return self._vllm_model()
         if brain == "thinking":
@@ -513,7 +513,7 @@ class ReActAgent:
         return BRAINS["base"]()
 
     def run(self, task: str, max_steps: int = 10, brain: str = "vllm") -> AgentResponse:
-        """What ``POST /agent`` calls: runs the loop and fills in ``model`` and ``tokens_used``."""
+        """What POST /agent calls: runs the loop and fills in model and tokens_used."""
         with self._lock:
             self._tokens_used = 0
             self._requested = requested_tools(task)
