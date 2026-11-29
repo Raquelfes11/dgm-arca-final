@@ -191,7 +191,7 @@ A continuación, se muestra el rendimiento del agente con el cerebro vLLM.
 
 \section{Repositorio y API}
 \begin{itemize}
-    \item \textbf{Repositorio:} \url{https://github.com/isamorell/dgm-arca.git}
+    \item \textbf{Repositorio:} \url{https://github.com/Raquelfes11/dgm-arca-final.git}
     \item \textbf{API durante la corrección} (expuesta con \texttt{ngrok http 8000}):\\
     \url{https://family-prodigy-gibberish.ngrok-free.dev}
     \item \textbf{API en local:} \texttt{http://localhost:8000}, con la documentación de los endpoints en \texttt{/docs}.
@@ -290,6 +290,63 @@ uv run python -m agent.analyze_eval --markdown reports/phase4_analysis.md
 # Agente de código (smolagents CodeAgent) y comparación con el agente JSON
 uv run python -m agent.code_agent --brains thinking base
 uv run python -m agent.compare_agents --markdown reports/phase4_json_vs_code.md
+\end{lstlisting}
+
+\subsection*{Proyecto final}
+\begin{lstlisting}
+# #01 Formato de las llamadas (Action: con JSON)
+uv run python -m agent.evaluate --brains thinking --ids t04 t09 t20 --out reports/fix/01/fix01_parser_only.json
+uv run python -m agent.analyze_eval --report reports/fix/01/fix01_parser_only.json --no-grid
+export ARCA_THINKING_MODEL=Qwen/Qwen3-4B   # solo para la del 4B
+
+# #04 Busqueda automatica previa en la base de conocimiento
+uv run python -m agent.evaluate --brains thinking --rag-mode off --no-tools --out reports/fix/04/fix04_solo.json
+uv run python -m agent.evaluate --brains thinking --rag-mode tool --out reports/fix/04/fix04_tool.json
+uv run python -m agent.evaluate --brains thinking --rag-mode auto --out reports/fix/04/fix04_auto.json
+
+# #04b Comprobador de los casos de borde que deben rechazar
+uv run python -m agent.rescore --report reports/fix/04/fix04_solo.json
+uv run python -m agent.rescore --report reports/fix/04/fix04_tool.json
+uv run python -m agent.rescore --report reports/fix/04/fix04_auto.json
+
+# #05 Medicamento y seccion en los chunks
+uv run python -m rag.download_corpus --from-manifest
+uv run python -m rag.evaluate --gold rag/gold/gold.jsonl --k 5 --out reports/fix/05/phase3_eval_exp5.json
+uv run python -m rag.evaluate --gold rag/gold/gold.jsonl --k 5 --out reports/fix/05/phase3_eval_exp5_chunk_size900.json
+uv run python -m agent.evaluate --bench agent/bench/tasks.jsonl --brains base rlm thinking --out reports/agent/phase4_eval_exp5.json
+uv run python -m agent.analyze_eval --report reports/agent/phase4_eval_exp5.json
+
+# Formato de las llamadas: etiqueta frente a respaldo Action:
+uv run python -m agent.evaluate --brains thinking --rag-mode auto --out reports/fix/format_route/format_a.json
+uv run python -m agent.analyze_eval --report reports/fix/format_route/format_a.json --no-grid
+
+# Few-shot, comprobador estricto y citas
+make bench FIX=few_shot LABEL=_eval BRAINS="base rlm thinking"
+uv run python -m agent.rescore --report reports/fix/few_shot/fixfew_shot__eval.json
+uv run python -m agent.rescore --report reports/fix/few_shot/fixfew_shot__eval.json --out reports/fix/09/fix09_few_shot__eval.json
+uv run python -m agent.analyze_eval --report reports/fix/09/fix09_few_shot__eval.json
+make bench FIX=09 LABEL=updated_prompt_cites BRAINS="base rlm thinking"
+
+# Prompt unificado y vLLM como cerebro
+make bench FIX=09 LABEL=1more_example_and_user_interaction BRAINS="base rlm thinking"
+make bench FIX=vllm LABEL=vllm_added_for_comparison BRAINS="base rlm thinking vllm"
+
+# Funcion de latencia y banco OOD
+make bench FIX=13 LABEL=testing_latency_func
+make bench FIX=ood LABEL=cuatro_cerebros BENCH=agent/bench/tasks_ood.jsonl BRAINS="base rlm thinking vllm"
+
+# Herramientas requeridas con alternativas (exito fiel)
+uv run python -m agent.rescore --report reports/fix/vllm/fixvllm_vllm_added_for_comparison.json --out reports/fix/tool_alternatives/vllm_rescored.json
+uv run python -m agent.rescore --report reports/fix/ood/fixood_cuatro_cerebros.json --bench agent/bench/tasks_ood.jsonl --out reports/fix/tool_alternatives/ood_rescored.json
+
+# Repeticiones de thinking y limite de tokens
+make bench FIX=repeticiones LABEL=tasks_1024_a BRAINS=thinking
+make bench FIX=repeticiones LABEL=ood_4096_a BRAINS=thinking ARCA_MAX_NEW_TOKENS=4096 BENCH=agent/bench/tasks_ood.jsonl
+python -m agent.aggregate_runs --brain thinking --group tasks_1024 <tres informes> --group tasks_4096 <informe> ...
+
+# SFT de thinking con trazas del vllm
+make bench FIX=agent_sft LABEL=sft_tasks BRAINS=thinking FEW_SHOT=False ARCA_THINKING_MODEL=rlm/weights/agent_sft_merged
+make bench FIX=agent_sft LABEL=control_ood BRAINS=thinking FEW_SHOT=False BENCH=agent/bench/tasks_ood.jsonl
 \end{lstlisting}
 
 \section{EXPERIMENTS.md}
