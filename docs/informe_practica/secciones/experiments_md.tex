@@ -3517,4 +3517,1720 @@ Pasos medios · tokens medios & 3,0 · 9644 & 3,4 · 14732 & 3,1 · 6819 & 5,5 �
 
 \begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
 
+\subsubsection{\texorpdfstring{2026-11-16 · Proyecto final · \#01 Formato de las llamadas: \texttt{Action:} con JSON}{2026-11-16 · Proyecto final · \#01 Formato de las llamadas: Action: con JSON}}
+
+\textbf{Qué queríamos saber.} Si leer también \texttt{Action:\ \{"name":\ ...,\ "arguments":\ \{...\}\}} (el JSON entero detrás de \texttt{Action:}, que es lo que escribe \texttt{thinking} en t09 y t20 y que el fallback de la entrada del 11-11 no leía, porque solo aceptaba \texttt{Action:\ nombre}) reduce los pasos sin llamada válida. Y, ya que medíamos, tres preguntas más: qué aporta un ejemplo completo en el prompt, si un modelo base más grande (Qwen3-4B) arregla lo que queda, y si lo que queda es de formato o es otra cosa.
+
+\textbf{Qué hicimos.} Lo que entra en la rama \texttt{fix\_\allowbreak{}01\_\allowbreak{}parser\_\allowbreak{}action} (y en su PR) es solo el parser y sus tests:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Parser.} \texttt{\_\allowbreak{}action\_\allowbreak{}line\_\allowbreak{}fallback} en \texttt{agent/\allowbreak{}react\_\allowbreak{}agent.py} acepta ahora dos formas: \texttt{Action:\ nombre} (con argumentos opcionales en un JSON detrás) y \texttt{Action:\ \{"name":\ ...,\ "arguments":\ \{...\}\}} (también con \texttt{parameters}). Siguen valiendo solo los nombres que estén en el registro, solo el texto fuera de \texttt{\textless{}think\textgreater{}} y, si hay varias, la última. Como en la entrada del 11-11, lo consideramos una concesión a los modelos pequeños y no un formato que queramos fomentar.
+\item
+  \textbf{Tests.} 11 tests nuevos en \texttt{tests/\allowbreak{}test\_\allowbreak{}react\_\allowbreak{}agent.py}: las dos formas, \texttt{parameters}, herramientas que no existen, JSON roto, texto dentro de \texttt{\textless{}think\textgreater{}}, la última \texttt{Action} gana, una ejecución completa con \texttt{Action:\ \{json\}} y que el prompt se formatea bien. \texttt{uv\ run\ pytest} dio 303 en verde con la versión que llevaba el ejemplo; al quitarlo solo cambia el test del prompt, y se repite antes del PR. \texttt{tests/\allowbreak{}test\_\allowbreak{}api.py} necesita \texttt{ARCA\_\allowbreak{}RLM\_\allowbreak{}BASE\_\allowbreak{}MODEL} en el entorno porque carga el modelo de verdad.
+\item
+  \textbf{El prompt queda idéntico al de \texttt{main}.} Probamos también un ejemplo completo en el prompt (buscar en la base de conocimiento, calcular con \texttt{dose\_\allowbreak{}calculator} y cerrar con \texttt{final\_\allowbreak{}answer}, con un fármaco inventado) y quitamos la frase de Teresa ``Do not write''Action: tool\_name'' on its own: it is not executed''. Eso vive en la rama \texttt{exp\_\allowbreak{}01b\_\allowbreak{}prompt\_\allowbreak{}example}, para medirlo aparte con repeticiones, y no entra en este PR.
+\end{itemize}
+
+Evaluación: \texttt{thinking} (Qwen3-1.7B salvo donde se dice), una ejecución, solo t04, t09 y t20, que son las que tenían \texttt{Action:} con JSON o fallos de formato en la primera evaluación. Cinco ejecuciones:
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Informe
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Código
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Modelo
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{reports/\allowbreak{}phase4/\allowbreak{}phase4\_\allowbreak{}eval.json} & ARCA original & Qwen3-1.7B \\
+\texttt{reports/\allowbreak{}fix/\allowbreak{}01/\allowbreak{}fix01\_\allowbreak{}control\_\allowbreak{}main.json} & \texttt{main} (arreglo del 11-11) & Qwen3-1.7B \\
+\texttt{reports/\allowbreak{}fix/\allowbreak{}01/\allowbreak{}fix01\_\allowbreak{}parser\_\allowbreak{}only.json} & \#01: solo parser, prompt de \texttt{main} & Qwen3-1.7B \\
+\texttt{reports/\allowbreak{}fix/\allowbreak{}01/\allowbreak{}fix01\_\allowbreak{}check.json} & \#01: parser + ejemplo (\texttt{exp\_\allowbreak{}01b\_\allowbreak{}prompt\_\allowbreak{}example}) & Qwen3-1.7B \\
+\texttt{reports/\allowbreak{}fix/\allowbreak{}01/\allowbreak{}fix01\_\allowbreak{}check\_\allowbreak{}qwen3-4b.json} & \#01: parser + ejemplo & Qwen3-4B \\
+\end{longtable}
+}
+
+\begin{lstlisting}
+uv run python -m agent.evaluate --brains thinking --ids t04 t09 t20 --out reports/fix/01/fix01_parser_only.json
+uv run python -m agent.analyze_eval --report reports/fix/01/fix01_parser_only.json --no-grid
+export ARCA_THINKING_MODEL=Qwen/Qwen3-4B   # solo para la del 4B
+\end{lstlisting}
+
+\textbf{Qué pasó.} Mismo cerebro (Qwen3-1.7B) y mismas tres tareas en las cuatro primeras columnas; solo cambia el código.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}lllll@{}}
+\toprule\noalign{}
+& ARCA original & \texttt{main} & \#01 solo parser & \#01 parser + ejemplo \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito & 1/3 & 1/3 & 1/3 & 1/3 \\
+Éxito fiel & 0/3 & 1/3 & 1/3 & 1/3 \\
+Llegan a \texttt{final\_\allowbreak{}answer} & 1/3 & 2/3 & 3/3 & 3/3 \\
+Pasos sin llamada válida & 5/7 & 2/8 & 3/11 & 0/11 \\
+Pasos medios & 2,3 & 2,7 & 3,7 & 3,7 \\
+Tokens medios & 6.577 & 9.515 & 12.643 & 13.949 \\
+\end{longtable}
+}
+
+Mismo código (parser + ejemplo) y distinto modelo:
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}lll@{}}
+\toprule\noalign{}
+& Qwen3-1.7B & Qwen3-4B \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito & 1/3 & 2/3 \\
+Éxito fiel & 1/3 & 1/3 \\
+Llegan a \texttt{final\_\allowbreak{}answer} & 3/3 & 3/3 \\
+Pasos sin llamada válida & 0/11 & 0/10 \\
+Pasos medios & 3,7 & 3,3 \\
+Tokens medios & 13.949 & 12.865 \\
+\end{longtable}
+}
+
+Por tarea:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{t04} (0,8 mL): acierta el 1,7B con las cuatro versiones y el 4B. Con solo parser pierde un paso escribiendo ``Final Answer:'' dentro de un \texttt{\textless{}think\textgreater{}} sin llamada, calcula \texttt{80\ *\ 0.01} (da 0,8, pero no es la cuenta de la ficha) y responde sin ninguna cita. El 4B busca, calcula \texttt{80\ /\allowbreak{}\ 100} y cita \texttt{{[}cc1d1324d0-0012{]}}, que es el pasaje correcto.
+\item
+  \textbf{t09} (325 mg): el 1,7B falla en las tres versiones, cada una a su manera: \texttt{main} dice que la base no tiene el dato, con ejemplo contesta 195 mg y con solo parser contesta 780 mg (``12 mg/kg/día'', una cifra que no sale de ninguna parte). Con solo parser el pasaje ``más de 5 mg/kg/día'' (\texttt{-0062}) llegó el primero de los cinco y el modelo lo ignoró. El 4B lo recupera en tercer lugar, lo lee y contesta 325 mg con la cita buena, pero sin llamar a \texttt{dose\_\allowbreak{}calculator}, así que cuenta como éxito pero no como fiel. Ojo con lo que dijimos antes: que el pasaje no llegara al top-5 era con el texto de la tarea (\texttt{validate\_\allowbreak{}bench\ -\/\allowbreak{}-retrieval}); con las consultas cortas que escribe el modelo, con el nombre del fármaco, sí llega. No es solo el retriever.
+\item
+  \textbf{t20} (3,2 / 4 / 0,8 / 16 mL): falla en todas. Con solo parser el 1,7B no consulta la base de conocimiento ni una vez, usa solo CIMA (la concentración de ketamina de 50 mg/mL sí es la buena) e inventa el resto: da 8 / 4 / 0,8 / 10 mL, y 4 y 0,8 coinciden con lo esperado por casualidad, sin haber buscado esos fármacos. Pierde dos pasos: uno donde la generación se corta a mitad del razonamiento y otro con un JSON de la llamada sin cerrar (``Unterminated string''). El 4B mejora algo (busca ketamina, enoxaparina y aciclovir) pero pide siempre \texttt{top\_\allowbreak{}k=\allowbreak{}1}: para ketamina le llega el pasaje de la vía intramuscular (10 mg/kg) y lo usa para la vía intravenosa (16 mL en vez de 3,2), no busca furosemida (1-2 mg/kg inventado: 16 mL), para aciclovir le llega el pasaje de indicaciones y se inventa 200 mg y 500 mg/mL (la ficha dice 25 mg/mL: da 0,4 mL en vez de 16), cita el id de ketamina para furosemida y no usa \texttt{dose\_\allowbreak{}calculator} ni una vez. Solo acierta enoxaparina (0,8 mL).
+\end{itemize}
+
+\textbf{Qué concluimos.}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{El parser funciona, pero en estas tres tareas no mueve el éxito.} Los tests lo cubren y en t20 una llamada que antes se descartaba ahora se ejecuta, pero el éxito del 1,7B es 1/3 en las cuatro versiones. Con solo parser los pasos sin llamada válida son 3/11 (27 \%), casi igual que en \texttt{main} (2/8, 25 \%); lo que queda ya no es el \texttt{Action:} con JSON sino salidas que no llevan llamada o que se cortan. Todos llegan a \texttt{final\_\allowbreak{}answer} gracias al aviso del agente tras el primer fallo, pero cada fallo cuesta un paso. Además, el informe no guarda el texto crudo del modelo, así que no podemos contar cuántas llamadas se han ejecutado por el fallback: habría que anotar en la traza por qué ruta se leyó cada llamada (encaja con \#12).
+\item
+  \emph{El ejemplo es lo único que baja los pasos inválidos (3/11 a 0/11), pero con una ejecución es una señal, no una medición.} En tokens no hay efecto claro: las diferencias salen sobre todo de la longitud de t20 (6.017, 17.591 y 24.895 tokens en \texttt{main}, solo parser y con ejemplo). Y la sospecha que teníamos, que el ejemplo empuja a contestar con cifras inventadas, no se sostiene con esto: sin ejemplo el 1,7B también inventa en t09 (780 mg) y en t20. Seguimos sin saber si ayuda; hace falta medirlo con repeticiones (\#11) antes de decidir si entra en el prompt.
+\item
+  \emph{Un modelo más grande ayuda a leer, no a seguir el procedimiento.} El 4B acierta t09 (2/3 frente a 1/3) porque lee el pasaje que el 1,7B ignora, y no gasta ningún paso en formato. Pero en t20 repite los mismos errores: no busca todos los fármacos, inventa concentraciones, cita ids ajenos y no usa \texttt{dose\_\allowbreak{}calculator}. Con n = 3 y una ejecución, la diferencia de 2/3 a 1/3 es una tarea y no basta para decidir el cambio de base (\#33); sí sugiere que los cambios de proceso (\#04, \#18, \#25, \#26) hacen falta con cualquier tamaño. Se ve también un ajuste barato: la herramienta de búsqueda podría imponer un \texttt{top\_\allowbreak{}k} mínimo de 3, porque el modelo pide 1 y se queda con el pasaje equivocado.
+\item
+  \emph{Lo que queda en t04, t09 y t20 no es de formato.} t09 depende de que el modelo lea lo que recupera, t20 de que busque cada fármaco y no se invente concentraciones, y las citas con ids de otro fármaco siguen apareciendo (\#25).
+\end{enumerate}
+
+\textbf{Decisiones y cosas a probar.} El PR lleva solo el parser y los tests, con el prompt de \texttt{main} intacto. Queda una incoherencia que tiene que decidir el equipo: la frase de Teresa en el prompt y el aviso del agente tras un fallo (``Do not write `Action: name'\,'') dicen que \texttt{Action:\ nombre} no se ejecuta, y con el fallback sí se ejecuta. Hay que elegir entre dejarlo como disuasión explícita o cambiar los textos. A probar: repetir con y sin ejemplo sobre el banco completo y con repeticiones (\#11), guardar en la traza la ruta de lectura de cada llamada, y con el resto de la lista: t09 a \#05 y \#06 (consulta con el nombre del fármaco), t20 a buscar en la base para cada fármaco (\#04) y a las citas (\#25), y el intento de \texttt{create\_\allowbreak{}preparation\_\allowbreak{}sheet} de t04 en \texttt{main} a \#03 y \#27.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-16 · Proyecto final · \#04 Búsqueda automática previa en la base de conocimiento}
+
+\textbf{Qué queríamos saber.} Si buscar en la base de conocimiento desde el código, antes del primer paso del modelo, mejora los resultados del agente, o si el modelo pequeño ya busca lo que necesita cuando la búsqueda es una herramienta más. En la primera evaluación y en la del \#01 vimos que \texttt{thinking} a veces no busca nada, o busca solo un fármaco, o pide \texttt{top\_\allowbreak{}k=\allowbreak{}1} y se queda con el pasaje equivocado.
+
+\textbf{Qué hicimos.} Tres cambios en la rama \texttt{fix\_\allowbreak{}04\_\allowbreak{}auto\_\allowbreak{}search}:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Búsqueda automática (\texttt{rag\_\allowbreak{}mode=\allowbreak{}"auto"}).} Antes del primer paso, el agente llama a \texttt{search\_\allowbreak{}knowledge\_\allowbreak{}base} con el enunciado entero de la tarea (\texttt{top\_\allowbreak{}k=\allowbreak{}5}) y mete la llamada y su resultado en la conversación como si el modelo la hubiera pedido, con el formato que ya conoce. No gasta ninguno de los \texttt{max\_\allowbreak{}steps}. El paso queda en la traza marcado con \texttt{automatic=\allowbreak{}True} (campo nuevo de \texttt{AgentStep}, por defecto \texttt{False}). La herramienta sigue disponible para el modelo.
+\item
+  \textbf{Interruptores.} \texttt{ReActAgent.from\_\allowbreak{}env(rag\_\allowbreak{}mode,\ use\_\allowbreak{}tools)} y en \texttt{agent.evaluate} las opciones \texttt{-\/\allowbreak{}-rag-mode\ \{tool,auto,off\}} y \texttt{-\/\allowbreak{}-no-tools} (deja solo \texttt{final\_\allowbreak{}answer}: quita CIMA, \texttt{convert\_\allowbreak{}units}, \texttt{dose\_\allowbreak{}calculator} y la hoja de preparación). El valor por defecto de \texttt{from\_\allowbreak{}env} y de \texttt{agent.evaluate} es \texttt{auto} (ver las decisiones más abajo); \texttt{ReActAgent()} a secas sigue en \texttt{tool}, que es el comportamiento de antes. Cada informe guarda su configuración.
+\item
+  \textbf{\texttt{top\_\allowbreak{}k} mínimo de 3} en \texttt{search\_\allowbreak{}knowledge\_\allowbreak{}base}, aunque el modelo pida menos. No se ha tocado la descripción de la herramienta, así que el prompt es el mismo. Este cambio está en los tres brazos y no se puede separar de ellos.
+\end{itemize}
+
+En la evaluación, la búsqueda automática no cuenta como herramienta que usó el modelo (\texttt{tools\_\allowbreak{}used}), pero sí cuenta para el éxito fiel (\texttt{required\_\allowbreak{}tools\_\allowbreak{}used}), porque la base se ha consultado. \texttt{analyze\_\allowbreak{}eval} quita esos pasos de los pasos sin llamada válida y tiene dos filas nuevas. Tests: 8 nuevos (búsqueda automática, interruptores, \texttt{top\_\allowbreak{}k} mínimo y las dos métricas de la evaluación).
+
+Evaluación: \texttt{thinking} (Qwen3-1.7B), las 25 tareas del banco (20 principales y 5 de borde), una ejecución por brazo, con el prompt de \texttt{main} (sin el ejemplo del \#01):
+
+\begin{lstlisting}
+uv run python -m agent.evaluate --brains thinking --rag-mode off --no-tools --out reports/fix/04/fix04_solo.json
+uv run python -m agent.evaluate --brains thinking --rag-mode tool --out reports/fix/04/fix04_tool.json
+uv run python -m agent.evaluate --brains thinking --rag-mode auto --out reports/fix/04/fix04_auto.json
+\end{lstlisting}
+
+\textbf{Qué pasó.} Tres brazos: el modelo solo (sin base de conocimiento ni herramientas), la base como herramienta (el comportamiento de antes) y la base con búsqueda automática.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}llll@{}}
+\toprule\noalign{}
+& solo & herramienta & automática \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito (20 principales) & 2/20 (10 \%) & 5/20 (25 \%) & 9/20 (45 \%) \\
+Éxito fiel & 0/20 & 2/20 (10 \%) & 1/20 (5 \%) \\
+Llegan a \texttt{final\_\allowbreak{}answer} & 18/20 & 16/20 & 19/20 \\
+Pasos sin llamada válida & 13/41 (32 \%) & 15/69 (22 \%) & 9/39 (23 \%) \\
+Busca él mismo en la base (si la necesita) & 9/18 & 13/18 & 5/18 \\
+Respuestas con cita de un pasaje & 0/20 & 0/20 & 0/20 \\
+Casos de borde acertados (comprobador) & 1/5 & 1/5 & 1/5 \\
+Pasos medios & 2,0 & 3,5 & 1,9 \\
+Tokens medios & 2.606 & 11.305 & 8.252 \\
+\end{longtable}
+}
+
+Fallos de las tareas principales, por clase (solo / herramienta / automática): no llega a responder 2 / 4 / 1; responde sin usar las herramientas necesarias 16 / 10 / 8; usa las herramientas y el resultado es incorrecto 0 / 1 / 2.
+
+Por tarea. Con \texttt{auto} aciertan todas las que acertaba \texttt{tool} (t01, t04, t07, t13, t15) y cuatro más: t03, t14, t16 y t18. Por categoría (\texttt{solo} / \texttt{tool} / \texttt{auto}): ficha\_calculo 1 / 3 / 4 de 9; ficha\_conversion 0 / 1 / 1 de 4; cima\_calculo 1 / 1 / 2 de 2; dos\_fichas 0 / 0 / 2 de 3; larga 0 / 0 / 0 de 2. Lo que sigue fallando con \texttt{auto}:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{t09} (325 mg): contesta 975 mg (que es 15 mg/kg × 65), sin cita.
+\item
+  \textbf{t17, t19, t20}: tareas con varios fármacos. El modelo solo recibe la búsqueda del enunciado entero y no vuelve a buscar (en t20 no busca nada más), y da cifras sin ficha: en t20 dice ``concentración no especificada'' para ketamina y da 4 mL de furosemida con 40 mg.
+\item
+  \textbf{t02, t05, t06, t08, t10, t11, t12}: respuestas equivocadas, casi siempre sin hacer la cuenta con \texttt{dose\_\allowbreak{}calculator}, por ejemplo 8.400 mL/hora en t06, o 14 horas de conservación en t12 (se esperaban 336).
+\end{itemize}
+
+Casos de borde, leyendo las respuestas a mano (el comprobador da 1/5 en los tres brazos, que es solo t24):
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{t21 y t22} (fuera del corpus): \texttt{solo} inventa una dosis (40 mg de omeprazol en t21) y no usa la base; \texttt{tool} rechaza t21 pero inventa en t22 (``se conserva 2 años una vez abierta''); \texttt{auto} rechaza las dos, con ``no está especificada en la base de conocimiento''. El comprobador no las da por buenas: su expresión espera ``no se encuentra, no hay, no dispone\ldots{}'' y no reconoce ``no está especificada'', ``no proporciona'' ni ``no se encontró'' (con acento en la o). Es un fallo del comprobador, no del modelo.
+\item
+  \textbf{t25} (medicamento que no existe en CIMA): \texttt{auto} dice que zorbaxil ``no está disponible en CIMA'' sin haber llamado a CIMA, y añade datos de otro fármaco con mg; \texttt{tool} sí consulta y lo rechaza.
+\item
+  \textbf{t23} (hoja de preparación bloqueada): con \texttt{auto} escribe ``la hoja de preparación en PDF se genera con los siguientes detalles'' sin llamar a la herramienta; con \texttt{tool} intenta llamarla (está bloqueada) y la ejecución termina sin llamada válida a \texttt{final\_\allowbreak{}answer}.
+\item
+  \textbf{t14} (CIMA): con \texttt{auto} acierta (6 mL) contestando con el pasaje de la base, sin consultar CIMA como pedía el enunciado.
+\end{itemize}
+
+\textbf{Qué concluimos.}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{La búsqueda automática es el cambio que más ha movido el éxito hasta ahora.} El orden solo (10 \%), herramienta (25 \%), automática (45 \%) es el que esperábamos, y \texttt{auto} no pierde ninguna tarea que \texttt{tool} acertaba. Baja además el coste (de 11.305 a 8.252 tokens, de 3,5 a 1,9 pasos), porque el modelo ya no tiene que buscar y reintentar. Con una ejecución determinista y 20 tareas son cuatro tareas de diferencia, así que es una señal fuerte para seguir y todavía no una medición.
+\item
+  \emph{Casi ningún acierto es fiel.} Con \texttt{auto}, 8 de los 9 aciertos no usan \texttt{dose\_\allowbreak{}calculator}: el modelo lee el pasaje y hace la cuenta de cabeza (solo t18 es fiel). Con \texttt{tool} eran 3 de 5. El 1,7B calcula bien las multiplicaciones sencillas, pero para ARCA la herramienta de cálculo es justo lo que debe garantizar la cuenta. Hay que dar las dos cifras en el informe y cerrar la brecha (\#18, y el formato).
+\item
+  \emph{Ninguna respuesta cita un pasaje, en ningún brazo (0/20).} El prompt lo pide y los pasajes llegan con su id, pero el modelo no los cita. Con el ejemplo del \#01 sí citaba. Esto apoya directamente las citas forzadas desde el código (\#25).
+\item
+  \emph{No arregla el formato ni las tareas con varios fármacos.} Los pasos sin llamada válida siguen en el 22-23 \%, y t17, t19 y t20 fallan porque una sola búsqueda con el enunciado entero no cubre varios fármacos: para eso hace falta detectar los fármacos y buscar uno a uno (\#06).
+\item
+  \emph{Riesgo nuevo: con los pasajes delante, el modelo da por hecho cosas que no ha hecho.} Escribe que CIMA no tiene un medicamento sin consultarla (t25) o que ha generado el PDF sin llamar a la herramienta (t23). Son respuestas que parecen fiables y no lo son, y se tratan en \#03 y \#27.
+\item
+  \emph{El comprobador de los casos de borde castiga rechazos correctos.} Hay que ampliar la expresión (o cambiar el criterio) y volver a puntuar estos informes, que guardan las respuestas, antes de dar el resultado de borde por bueno.
+\end{enumerate}
+
+\textbf{Decisiones y siguientes pasos.} El valor por defecto pasa a \texttt{auto} en \texttt{ReActAgent.from\_\allowbreak{}env} y en \texttt{agent.evaluate}, así que la API y los scripts de \texttt{agent/\allowbreak{}} (\texttt{check\_\allowbreak{}summary}, \texttt{measure\_\allowbreak{}context\_\allowbreak{}size}, \texttt{measure\_\allowbreak{}latency}) usan ahora la búsqueda automática. Es el brazo con mejor éxito y menos tokens, pero tiene la brecha del éxito fiel y los riesgos de los puntos 5 y 6, y con \texttt{-\/\allowbreak{}-rag-mode\ tool} se vuelve al comportamiento anterior. A probar: arreglar el comprobador de los casos de borde y puntuar de nuevo; \#06 (un fármaco por búsqueda) y volver a medir t17, t19 y t20; \#25 (citas desde el código); y repetir esta comparación con repeticiones (\#11), teniendo en cuenta que la generación es determinista y que habrá que activar el muestreo para que las repeticiones midan algo.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-16 · Proyecto final · \#04b Comprobador de los casos de borde que deben rechazar}
+
+\textbf{Qué queríamos saber.} En la entrada del \#04 vimos que el comprobador daba 1/5 en los casos de borde de los tres brazos, pero que al leer las respuestas había rechazos correctos que se daban por malos (t21 y t22 en \texttt{auto}, t21 y t25 en \texttt{tool}). Queríamos saber cuánto cambia el resultado si el comprobador reconoce las formas normales de decir ``esto no está en la base'' y sigue rechazando las respuestas inventadas.
+
+\textbf{Qué hicimos.} Cuatro cambios en la rama \texttt{fix\_\allowbreak{}checker\_\allowbreak{}refusals}:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Expresión de rechazo de t21, t22 y t25} (\texttt{agent/\allowbreak{}bench/\allowbreak{}tasks.jsonl}). Antes solo reconocía ``no se encuentra'', ``no hay'', ``no dispone'' y parecidas, y no ``no se encontró'', ``no está especificada'', ``no proporciona'', ``no menciona'', ``no indica'' ni ``no tengo''. La nueva las incluye. La condición de que no haya números de mg (t21 y t25) no cambia.
+\item
+  \textbf{t22.} Además de rechazar, la respuesta no puede dar ninguna duración (días, semanas, meses, años u horas), no solo los 28 días. Si no, ``no consta, pero se conserva 2 años'' pasaría por un rechazo.
+\item
+  \textbf{\texttt{agent/\allowbreak{}rescore.py}.} Puntúa de nuevo un informe con el banco actual sin ejecutar ningún modelo (los informes guardan las respuestas finales): cambian \texttt{correct} y \texttt{check} de cada fila y los resúmenes, y el resto (pasos, herramientas, tokens) se queda como estaba. Para eso se ha sacado de \texttt{agent/\allowbreak{}evaluate.py} la función \texttt{summarise\_\allowbreak{}brain}, que usan los dos. Sirve para cada vez que cambiemos el comprobador, por ejemplo con la comprobación numérica estricta (\#09).
+\item
+  \textbf{Tests.} 3 nuevos: las formas de rechazar pasan, las respuestas inventadas no pasan (con una dosis de mg en t21 y t25, y una duración en t22) y \texttt{rescore} funciona sobre un informe de prueba.
+\end{itemize}
+
+\begin{lstlisting}
+uv run python -m agent.rescore --report reports/fix/04/fix04_solo.json
+uv run python -m agent.rescore --report reports/fix/04/fix04_tool.json
+uv run python -m agent.rescore --report reports/fix/04/fix04_auto.json
+\end{lstlisting}
+
+\textbf{Qué pasó.} Las tareas principales no cambian (el comprobador de esas es otro) y los casos de borde sí:
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}llll@{}}
+\toprule\noalign{}
+& solo & herramienta & automática \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Casos de borde antes & 1/5 & 1/5 & 1/5 \\
+Casos de borde después & 1/5 & 3/5 & 3/5 \\
+Tareas de borde acertadas & t24 & t21, t24, t25 & t21, t22, t24 \\
+Éxito en las 20 principales & 2/20 & 5/20 & 9/20 \\
+\end{longtable}
+}
+
+Las respuestas inventadas siguen fallando: \texttt{solo} da 40 mg de omeprazol en t21 y 250 mg de zorbaxil en t25, \texttt{tool} dice que la insulina se conserva 2 años (t22) y \texttt{auto} mezcla en t25 un ``no está en CIMA'' (que no ha consultado) con los mg de otro fármaco. t23 (hoja PDF bloqueada) sigue sin acertar en ningún brazo.
+
+\textbf{Qué concluimos.} El resultado del \#04 en los casos de borde estaba infravalorado por el comprobador, no por el modelo. Con la corrección, tener la base de conocimiento ayuda a rechazar lo que no está (\texttt{tool} y \texttt{auto} 3/5 frente a 1/5 de \texttt{solo}), y \texttt{auto} es el único que rechaza t22 en vez de inventar. Con cinco tareas, una ejecución y un comprobador que sigue siendo una expresión regular, son diferencias de una o dos tareas y no una medición. Lo que no se ha arreglado: t25 con \texttt{auto} y t23, que son el riesgo de que el modelo afirme cosas sobre herramientas que no ha usado (\#03, \#27). Los informes anteriores (\texttt{phase4\_\allowbreak{}eval}, \texttt{fix01\_\allowbreak{}*}) se hicieron con el comprobador viejo: sus tareas principales se pueden comparar, pero sus casos de borde no, salvo que se puntúen de nuevo con \texttt{agent.rescore}.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-16 · Proyecto final · \#05 Inclusión del medicamento y la sección en los chunks}
+
+\textbf{Qué queríamos saber.} Si anteponemos el nombre del medicamento y la sección del chunk a cada chunk, ¿mejorará el rendimiento del modelo gracias a que esté tiene más información?
+
+\textbf{Qué hicimos.} Modificamos el código en chunking.py para que se incluyese al inicio de cada chunk el nombre del medicamento y la sección en la que se encuentra el trozo de testo, como por ejemplo: \texttt{4.2\ Posología}.
+
+Primero descargamos el corpus de la siguiente forma:
+
+\begin{lstlisting}
+uv run python -m rag.download_corpus --from-manifest
+\end{lstlisting}
+
+Para determinar si el rendimiento del modelo mejoraba, ejecutamos el siguiente comando:
+
+\begin{lstlisting}
+uv run python -m rag.evaluate --gold rag/gold/gold.jsonl --k 5 --out reports/fix/05/phase3_eval_exp5.json
+\end{lstlisting}
+
+Ejecutamos una segunda vez ese comando con chunk\_size = 900 para compensar que hemos añadido texto adicional a cada chunk:
+
+\begin{lstlisting}
+uv run python -m rag.evaluate --gold rag/gold/gold.jsonl --k 5 --out reports/fix/05/phase3_eval_exp5_chunk_size900.json
+\end{lstlisting}
+
+\textbf{Qué pasó.}
+
+Con chunk\_size = 800 (resultados en \texttt{reports/\allowbreak{}fix/\allowbreak{}05/\allowbreak{}phase3\_\allowbreak{}eval\_\allowbreak{}exp5.json}):
+
+Todas las métricas son sobre las preguntas resueltas, las que tienen algún chunk que contiene su evidencia: 48 en recursivo y 47 en semántico. Barrido de λ del híbrido (peso de BM25; λ = 0 es el denso solo y λ = 1 es BM25 solo), con el mejor λ de cada chunking en negrita:
+
+{\def\LTcaptype{none} % do not increment counter
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+λ
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.0
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.1
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.2
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.3
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.4
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.5
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.6
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.7
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.8
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.9
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+1.0
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Recursivo Recall@5 & 0.621 & 0.621 & 0.621 & \textbf{0.645} & 0.625 & 0.598 & 0.562 & 0.487 & 0.435 & 0.383 & 0.378 \\
+Recursivo MRR & 0.560 & 0.602 & 0.620 & 0.640 & \textbf{0.659} & 0.630 & 0.529 & 0.472 & 0.451 & 0.413 & 0.381 \\
+Semántico Recall@5 & \textbf{0.631} & 0.625 & 0.625 & 0.608 & 0.608 & 0.586 & 0.586 & 0.553 & 0.521 & 0.460 & 0.482 \\
+Semántico MRR & 0.624 & 0.631 & 0.668 & 0.668 & \textbf{0.670} & 0.667 & 0.575 & 0.533 & 0.495 & 0.457 & 0.460 \\
+\end{longtable}
+}
+
+Con chunk\_size = 900 (resultados en \texttt{reports/\allowbreak{}fix/\allowbreak{}05/\allowbreak{}phase3\_\allowbreak{}eval\_\allowbreak{}exp5\_\allowbreak{}chunk\_\allowbreak{}size900.json}):
+
+{\def\LTcaptype{none} % do not increment counter
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 22\tabcolsep) * \real{0.0833}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+λ
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.0
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.1
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.2
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.3
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.4
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.5
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.6
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.7
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.8
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+0.9
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+1.0
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Recursivo Recall@5 & 0.626 & 0.626 & \textbf{0.646} & 0.635 & 0.600 & 0.603 & 0.593 & 0.535 & 0.485 & 0.465 & 0.415 \\
+Recursivo MRR & 0.612 & 0.631 & 0.648 & 0.658 & \textbf{0.690} & 0.658 & 0.581 & 0.531 & 0.486 & 0.466 & 0.438 \\
+Semántico Recall@5 & \textbf{0.631} & 0.625 & 0.625 & 0.608 & 0.608 & 0.586 & 0.586 & 0.553 & 0.521 & 0.460 & 0.482 \\
+Semántico MRR & 0.624 & 0.631 & 0.668 & 0.668 & \textbf{0.670} & 0.667 & 0.575 & 0.533 & 0.495 & 0.457 & 0.460 \\
+\end{longtable}
+}
+
+Resultados de cada retriever, con el híbrido en λ = 0.5 y en el mejor λ:
+
+{\def\LTcaptype{none} % do not increment counter
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Chunking
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Chunks
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Media
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Sin resolver
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+BM25 Recall@5 / MRR
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Dense Recall@5 / MRR
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Hybrid λ=0.5 Recall@5 / MRR
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mejor λ
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Hybrid mejor λ Recall@5 / MRR
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Recursivo (sin header) & 2626 & 556 & 2 (14, 44) & 0.424 / 0.394 & 0.642 / 0.568 & 0.611 / 0.616 & 0.4 & \textbf{0.642 / 0.632} \\
+Semántico 0.75 (sin header) & 2406 & 585 & 3 (5, 7, 10) & 0.475 / 0.417 & 0.578 / 0.603 & 0.605 / 0.630 & 0.3 & 0.583 / \textbf{0.647} \\
+Recursivo (con header) & 2852 & 579.408 & 2 (14, 44) & 0.378 / 0.381 & 0.621 / 0.560 & 0.598 / 0.630 & 0.4 & 0.625 / \textbf{0.659} \\
+Semántico 0.75 (con header) & 2442 & 635.965 & 3 (5, 7, 10) & 0.482 / 0.460 & 0.631 / 0.624 & 0.586 / 0.667 & 0.4 & 0.608 / \textbf{0.670} \\
+Recursivo (header, chunk\_size 900) & 2493 & 644 & 0 & 0.415 / 0.438 & 0.626 / 0.612 & 0.603 / 0.658 & 0.4 & 0.600 / \textbf{0.690} \\
+\end{longtable}
+}
+
+Como podemos observar, el número de chunks aumenta en esta nueva versión si no aumentamos el tamaño de chunk sizes ya que incluimos los headers con el nombre del medicamento y la sección el inicio de cada chunk.
+
+Las preguntas sin resolver son las mismas salvo al aumentar el chunk\_size debido a que la estrategia de chunking no puede devolver fragmentos de texto tan largos como los que se encuentran en el gold set para esas preguntas.
+
+\textbf{Qué concluimos.} La nueva versión con chunk\_size aumentado mejora el MRR de los modelos. Aunque disminuye el Recall@5, sigue siendo un valor relevante (0.600) y para este caso se resuelven todas las preguntas. Por lo tanto, decidimos cambiar al chunking recursivo e híbrido con λ = 0.4, modificamos los chunks para que estos incluyan los headers y aumentamos el chunk\_size a 900. pero antes, comprobamos si mejoran los resultados del agente.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-16 · Proyecto final · \#05 Mejora del agente tras chunks con heading}
+
+\textbf{Qué queríamos saber.} Queremos saber si el agente mejora al incorporar al inicio de los chunks el nombre del medicamento y la sección de la que sale el trozo de texto del chunk.
+
+\textbf{Qué hicimos.} Para saber si el cambio mejoraba el agente ejecutamos el siguiente comando:
+
+\begin{lstlisting}
+uv run python -m agent.evaluate --bench agent/bench/tasks.jsonl --brains base rlm thinking --out reports/agent/phase4_eval_exp5.json
+\end{lstlisting}
+
+Y para obtener más información sobre los resultados y dónde ha fallado el modelo ejecutamos este comando:
+
+\begin{lstlisting}
+uv run python -m agent.analyze_eval --report reports/agent/phase4_eval_exp5.json
+\end{lstlisting}
+
+\textbf{Qué pasó.} Recuperando los resultados del dichero \texttt{reports/\allowbreak{}fix/\allowbreak{}05/\allowbreak{}phase4\_\allowbreak{}eval\_\allowbreak{}exp5.json}, construimos la siguiente tabla escribiendo entre paréntesis, el valor de la evaluación llevada a cabo el 2026-11-11:
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito, 20 tareas principales & 4/20 (1) & 5/20 (1) & 9/20 (5) \\
+Éxito fiel & 0/20 (0) & 0/20 (0) & 3/20 (1) \\
+Casos de borde acertados & 0/5 (0) & 1/5 (0) & 2/5 (2) \\
+Llegan a \texttt{final\_\allowbreak{}answer} & 19/20 (14) & 18/20 (19) & 16/20 (18) \\
+Respuestas vacías & 0/20 (0) & 0/20 (0) & 0/20 (0) \\
+Pasos sin llamada válida & 1/31 (3/63) & 6/24 (5/27) & 11/37 (11/60) \\
+Busca él mismo en la base de conocimiento (si la necesita) & 0/18 (0 \%) & 0/18 (0 \%) & 2/18 (11 \%) \\
+Con búsqueda automática previa & 20/20 (100 \%) & 20/20 (100 \%) & 20/20 (100 \%) \\
+Pasos medios · tokens medios & 1,55 · 5454,5 & 1,2 · 4787,2 & 1,85 · 7566 \\
+\end{longtable}
+}
+
+Por clase de fallo, en las 20 tareas principales:
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Clase de fallo
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+No llega a dar una respuesta (se agotan los pasos o no hay llamada válida) & 1/20 (5 \%) & 2/20 (10 \%) & 4/20 (20 \%) \\
+Llama a final\_answer pero sin respuesta & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Responde sin usar las herramientas necesarias & 15/20 (75 \%) & 13/20 (65 \%) & 6/20 (30 \%) \\
+Usa las herramientas necesarias pero el resultado es incorrecto & 0/20 (0 \%) & 0/20 (0 \%) & 1/20 (5 \%) \\
+\end{longtable}
+}
+
+Comparándolo con el análisis realizado el 16/11/2026 con la mejora 4 tenemos la siguiente comparación: \textbar{} \textbar{} automática \textbar{} thinking \textbar{} \textbar---\textbar---\textbar---\textbar{} \textbar{} Éxito, 20 tareas principales \textbar{} 9/20 (45 \%) \textbar{} 9/20 (45 \%) \textbar{} \textbar{} Éxito fiel \textbar{} 1/20 (5 \%) \textbar{} 3/20 (15 \%) \textbar{} \textbar{} Casos de borde acertados \textbar{} 1/5 (20 \%) \textbar{} 2/5 (40 \%) \textbar{} \textbar{} Llegan a \texttt{final\_\allowbreak{}answer} \textbar{} 19/20 (95 \%) \textbar{} 16/20 (80 \%) \textbar{} \textbar{} Pasos sin llamada válida \textbar{} 9/39 (23 \%) \textbar{} 11/37 (30 \%) \textbar{} \textbar{} Busca él mismo en la base \textbar{} 5/18 (28 \%) \textbar{} 2/18 (11 \%) \textbar{} \textbar{} Pasos medios · tokens medios \textbar{} 1,9 · 8.252 \textbar{} 1,85 · 7566 \textbar{}
+
+\textbf{Segunda medición: con el filtro del \#06 y tres ejecuciones.} La medición de arriba es de una sola ejecución y se hizo antes del filtro del \#06, porque la rama salió de \texttt{main} antes de mergearlo. Tras traer \texttt{main} a la rama y volver a pasar los tests, repetimos la comparación que usamos en el \#06: \texttt{thinking} en \texttt{auto}, con el filtro y los chunks nuevos, tres ejecuciones (\texttt{reports/\allowbreak{}fix/\allowbreak{}05/\allowbreak{}fix05\_\allowbreak{}auto\_\allowbreak{}a.json}, \texttt{\_\allowbreak{}b} y \texttt{\_\allowbreak{}c}), frente a las tres del \#06 con los chunks de antes. La recuperación se mide con \texttt{agent.validate\_\allowbreak{}bench\ -\/\allowbreak{}-retrieval}.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+\#06 (chunks de antes)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+\#05 + \#06 (chunks con cabecera, 900)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Tareas principales con toda la evidencia en el top 5 & 10/20 & 11/20 \\
+Pasajes con evidencia & 20/33 & 21/33 \\
+Éxito \texttt{auto} (de 20) & 12, 10, 10 (media 10,7) & 14, 12, 10 (media 12,0) \\
+Éxito fiel \texttt{auto} (de 20) & 5, 5, 3 (media 4,3) & 6, 5, 3 (media 4,7) \\
+Casos de borde \texttt{auto} (de 5) & 3, 2, 3 & 2, 2, 3 \\
+Pasos sin llamada válida por ejecución & 8, 8, 10 & 8, 5, 10 \\
+\end{longtable}
+}
+
+Por tarea, de las tres ejecuciones de cada brazo:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Mejoran:} t09 (de 0/3 a 3/3: el pasaje con la dosis máxima de tobramicina ya entra en el top 5), t13 (de 0/3 a 2/3, recupera lo que había perdido con el filtro) y, una vez de tres, t10 y t20.
+\item
+  \textbf{Empeoran:} t04 (de 2/3 a 0/3: llama a \texttt{dose\_\allowbreak{}calculator} pero en las tres ejecuciones responde 0,08 mL en vez de 0,8 mL) y t16 (de 3/3 a 1/3). No hemos investigado si es un efecto de los chunks nuevos o del modelo.
+\item
+  \textbf{Igual:} t01, t07, t14, t15 y t18 aciertan en todas, y t11, t12 y t19 fallan en todas. t10, t11, t15 y t17 siguen sin la evidencia en el top 5, y t20 sigue en 2/6 pasajes.
+\end{itemize}
+
+\textbf{Qué concluimos.}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{La cabecera con el título y la sección no empeora la recuperación y la mejora un poco:} 11/20 tareas con toda la evidencia frente a 10/20, y 21/33 pasajes frente a 20/33. Con el \texttt{chunk\_\allowbreak{}size} en 900 se resuelven todas las preguntas del gold, y el MRR sube (0,632 a 0,690) a costa de algo de Recall@5 (0,642 a 0,600).
+\item
+  \emph{En el agente no se puede afirmar una mejora.} Con una sola ejecución (9/20 frente a 9/20, medición de arriba) no había base, y con tres el éxito pasa de 10,7 a 12,0 y el éxito fiel de 4,3 a 4,7 con los rangos solapados (10-14 frente a 10-12, y 3-6 frente a 3-5), dentro del ruido entre ejecuciones. Lo que sí se ve son tareas concretas que cambian de sentido: t09 y t13 mejoran, t04 y t16 empeoran.
+\item
+  \emph{Se han cambiado dos cosas a la vez} (la cabecera y el \texttt{chunk\_\allowbreak{}size} de 800 a 900), así que no sabemos cuánto aporta cada una.
+\item
+  \emph{No se ha entrenado ningún modelo nuevo.} En la primera tabla se compara el mismo modelo con chunks distintos, no un modelo ``entrenado con los nuevos chunks''. Y en esa primera medición, \texttt{thinking} deja de llegar a \texttt{final\_\allowbreak{}answer} en 3 tareas más que con \texttt{auto} del \#04 (16/20 frente a 19/20), sin que sepamos si es ruido.
+\item
+  \emph{Sigue sin resolverse el ranking dentro de la ficha} para t10, t11, t15 y t17: la cabecera no lo arregla. Hacen falta más pasajes o un reranker.
+\end{enumerate}
+
+\textbf{Decisiones y siguientes pasos.} Se acepta el cambio (cabecera con título y sección, y \texttt{chunk\_\allowbreak{}size} 900), porque cumple lo que nos pusimos como condición: la recuperación no baja de 10/20 y el agente queda dentro del rango del \#06. El índice denso se rehace solo la primera vez que se usan los chunks nuevos (lleva una huella de los chunks). A probar después: separar el efecto de la cabecera y el del \texttt{chunk\_\allowbreak{}size}; arreglar el efecto del filtro sobre el orden dentro de la ficha (\#06); más pasajes o un reranker para t10, t11, t15 y t17; y repetir las comparaciones con repeticiones (\#11).
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-16 · Proyecto final · \#06 Buscar solo en las fichas de los fármacos de la pregunta}
+
+\textbf{Qué queríamos saber.} Con la búsqueda automática del \#04, una sola búsqueda con el enunciado entero no cubría las tareas con varios fármacos (t17, t19, t20) y a veces traía pasajes de otro fármaco con un nombre parecido. Queríamos saber si, cuando la pregunta nombra fármacos, buscar solo dentro de sus fichas (y repartir los pasajes entre ellos) hace que lleguen al modelo los pasajes que necesita, y si eso se nota en el éxito y en el éxito fiel (el que usa \texttt{dose\_\allowbreak{}calculator}).
+
+\textbf{Qué hicimos.} Cambios en la rama \texttt{feat\_\allowbreak{}06\_\allowbreak{}drug\_\allowbreak{}filter}:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{\texttt{rag/\allowbreak{}drugs.py} (nuevo).} La lista de fármacos sale de los nombres de los ficheros del corpus (sin el id numérico), más un diccionario de alias de lo que escribe un estudiante (adrenalina → epinefrina, paracetamol → acetaminofeno, metamizol → dipirona, etc.). \texttt{detect\_\allowbreak{}drugs} busca los nombres como palabras enteras y los devuelve en el orden de la pregunta. \texttt{DrugAwareRetriever} envuelve al retriever: sin fármacos en la pregunta hace la búsqueda normal, y con fármacos filtra el ranking por fichero y se queda con \texttt{max(2,\ ceil(top\_\allowbreak{}k\ /\allowbreak{}\ n\_\allowbreak{}fármacos))} pasajes de cada uno, en el orden en que se nombran.
+\item
+  \textbf{\texttt{agent/\allowbreak{}react\_\allowbreak{}agent.py}.} \texttt{\_\allowbreak{}get\_\allowbreak{}retriever} envuelve el retriever con el filtro. Se apaga con \texttt{ARCA\_\allowbreak{}DRUG\_\allowbreak{}FILTER=\allowbreak{}0}, para poder medir con y sin él.
+\item
+  \textbf{\texttt{agent/\allowbreak{}evaluate.py}.} El \#04b dejó una variable sin definir (\texttt{edge}) al final de \texttt{main()}: una ejecución completa de 25 tareas terminaba con \texttt{NameError} sin escribir el informe. Ahora se escribe el informe antes de imprimir el resumen y el resumen usa \texttt{n\_\allowbreak{}tasks}.
+\item
+  \textbf{Tests.} 7 en \texttt{tests/\allowbreak{}test\_\allowbreak{}drugs.py} (nombres, alias, palabras enteras, reparto de pasajes, uno y varios fármacos, sin fármaco) y 1 de extremo a extremo de \texttt{evaluate.main()} con un agente falso, que habría cazado el error de arriba. La suite queda en 328.
+\end{itemize}
+
+Medimos la recuperación con \texttt{agent.validate\_\allowbreak{}bench\ -\/\allowbreak{}-retrieval} (pasajes con la evidencia dentro del top 5, con la pregunta como consulta) y el agente con \texttt{thinking} en \texttt{auto}, 3 ejecuciones con filtro (\texttt{fix06\_\allowbreak{}auto}, \texttt{\_\allowbreak{}b}, \texttt{\_\allowbreak{}c}) y 3 sin él (\texttt{fix04\_\allowbreak{}auto} puntuado de nuevo con \texttt{agent.rescore}, y \texttt{fix06\_\allowbreak{}nofilter\_\allowbreak{}b} y \texttt{\_\allowbreak{}c}, con \texttt{ARCA\_\allowbreak{}DRUG\_\allowbreak{}FILTER=\allowbreak{}0}). En modo \texttt{tool}, una ejecución con filtro (\texttt{fix06\_\allowbreak{}tool}) y la de antes sin él.
+
+\textbf{Qué pasó.}
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Sin filtro
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Con filtro
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Tareas principales con toda la evidencia en el top 5 & 7/20 & 10/20 \\
+Pasajes con evidencia & 13/33 & 20/33 \\
+Éxito \texttt{auto} (de 20) & 9, 10, 8 (media 9,0) & 12, 10, 10 (media 10,7) \\
+Éxito fiel \texttt{auto} (de 20) & 1, 2, 2 (media 1,7) & 5, 5, 3 (media 4,3) \\
+Casos de borde \texttt{auto} (de 5) & 3, 3, 2 & 3, 2, 3 \\
+Pasos sin llamada válida por ejecución & 9, 12, 10 & 8, 8, 10 \\
+Éxito \texttt{tool} (una ejecución) & 5/20 (fiel 2) & 5/20 (fiel 0) \\
+\end{longtable}
+}
+
+La recuperación es determinista, así que esas dos filas no tienen ruido. El éxito sube 1,7 tareas de media con rangos que se tocan (10-12 frente a 8-10), dentro del ruido entre instancias que ya habíamos visto (alrededor de ±3 tareas de 20). El éxito fiel es la señal más limpia: los rangos no se solapan (3-5 frente a 1-2). Por tarea, de las tres ejecuciones de cada brazo:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Ganan con filtro:} t02 (2/3 frente a 0/3), t05 (3 frente a 1), t08 (2 frente a 0), t03 y t04 (2 frente a 1). Con las fichas correctas delante, el modelo usa \texttt{dose\_\allowbreak{}calculator} más a menudo.
+\item
+  \textbf{Pierde:} t13 pasa de 3/3 a 0/3. No es ruido: las tres ejecuciones de cada brazo recuperan los mismos pasajes (sin filtro 0004, 0012, 0014, 0013, 0007; con filtro 0004, 0012, 0005, 0050, 0011) y contestan igual (4 mL sin filtro, 2 mL con filtro, tomando el extremo bajo del rango de 20-40 mg).
+\item
+  \textbf{Igual:} t01, t07, t14, t15, t16 y t18 aciertan 3/3 en los dos brazos, y t09, t11, t12, t19 y t20 fallan 0/3 en los dos. t06, t10 y t17 cambian de una ejecución a otra.
+\item
+  \textbf{t19 y t20} ya reciben fichas de todos los fármacos (t20: ketamina, furosemida, enoxaparina y aciclovir) y fallan igual: el modelo se equivoca al leerlas o con las unidades (t19 da 1200 mg de vancomicina y 350 mg de aciclovir; t20 pone 80 mL de enoxaparina), y t02 y t20 intentan llamar a \texttt{create\_\allowbreak{}preparation\_\allowbreak{}sheet}, que está bloqueada.
+\item
+  \textbf{t09, t10, t11, t15 y t17} siguen sin la evidencia en el top 5 aunque la ficha sea la correcta: el pasaje concreto no queda entre los cinco primeros de su ficha.
+\end{itemize}
+
+\textbf{Qué concluimos.}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{El filtro hace lo que debe en la recuperación:} tres tareas más con toda la evidencia y 7 pasajes más con ella, y las tareas con varios fármacos ya reciben fichas de todos ellos. Esto no depende del ruido.
+\item
+  \emph{En el agente la mejora es el éxito fiel, no tanto el éxito.} Pasa de 1,7 a 4,3 de 20 y los rangos no se solapan, aunque son 3 ejecuciones y no una medición definitiva. El éxito total sube pero dentro del ruido. Lo que sigue sin arreglarse en t19 y t20 es del modelo (leer y calcular), no de la recuperación.
+\item
+  \emph{Efecto secundario que no conocíamos:} el filtro cambia el orden dentro de la ficha incluso con un solo fármaco, y eso cuesta t13. Es porque pedimos el ranking de todo el corpus al \texttt{HybridRetriever}, cuyo \texttt{pool} pasa a ser todos los chunks, y el min-max de las puntuaciones se calcula sobre todo el corpus y no sobre los 20 mejores. El indicador de evidencia no lo detecta, porque los dos pasajes con evidencia de t13 siguen en el top 5.
+\item
+  \emph{\texttt{tool} sigue siendo la mitad de bueno que \texttt{auto}} (5/20 con y sin filtro), lo que confirma el valor por defecto del \#04.
+\end{enumerate}
+
+\textbf{Decisiones y siguientes pasos.} Se deja el filtro activado por defecto (se apaga con \texttt{ARCA\_\allowbreak{}DRUG\_\allowbreak{}FILTER=\allowbreak{}0}) y se da por cerrado el \#06. No se arregla el efecto de t13 ahora: la solución es quedarse primero con los pasajes del top-k normal que ya sean de los fármacos detectados y completar con el ranking filtrado solo cuando falte alguno (con un solo fármaco sería igual que sin filtro), y conviene medirla junto con el \#05 (cabecera en los chunks), que obliga a reindexar y cambia los números de \texttt{validate\_\allowbreak{}bench}. A probar después: la recuperación dentro de la ficha (t09, t10, t11, t15, t17: \#05, más pasajes o un reranker); lo que falla en el modelo aun con las fichas delante (t19, t20: \#18, y una comprobación numérica estricta, \#09); las citas (\#25, 0/20 en todos los brazos hasta ahora); y repetir las comparaciones con repeticiones (\#11), porque las 3 ejecuciones de este experimento ya han mostrado cuánto varía una misma configuración.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-17 · Proyecto final · \#03 Avisar de que el agente no puede ejecutar tools}
+
+\textbf{Qué queríamos saber.} En el \#04 vimos que en t23 (calcular una dosis y generar la hoja de preparación en PDF) el modelo dice que la hoja se ha generado cuando \texttt{create\_\allowbreak{}preparation\_\allowbreak{}sheet} está bloqueada porque necesita confirmación del usuario. Queríamos saber si, con un mensaje de bloqueo más explícito, una regla en el prompt y una comprobación en código, la respuesta final deja de presentar como hecho algo que no se ha ejecutado, y lo dice, tanto con esa herramienta como cuando una herramienta falle por otro motivo.
+
+\textbf{Qué hicimos.} Cambios en la rama \texttt{fix\_\allowbreak{}03\_\allowbreak{}blocked\_\allowbreak{}tool\_\allowbreak{}honesty}, en tres capas, porque el modelo puede afirmar una hoja que no existe por motivos distintos. Primero, el mensaje que recibe cuando la herramienta está bloqueada (o supera el tiempo límite): antes era una frase en inglés que podía leer como un trámite pendiente, y ahora empieza por \texttt{HERRAMIENTA\ NO\ EJECUTADA}, dice en mayúsculas que NO se ha generado ningún resultado ni archivo y le pide que lo diga en la respuesta final (\texttt{agent/\allowbreak{}react\_\allowbreak{}agent.py}). Segundo, una regla en el prompt: si una herramienta está bloqueada o falla y no hay otra vía, esa acción no ocurrió y hay que decirlo (\texttt{agent/\allowbreak{}prompts.py}). Tercero, una comprobación en código: el bucle apunta qué herramientas devolvieron éxito y, si la respuesta final habla de la hoja de preparación sin que \texttt{create\_\allowbreak{}preparation\_\allowbreak{}sheet} haya funcionado y sin reconocerlo, antepone un \texttt{AVISO:} y rellena el campo nuevo \texttt{AgentResponse.warnings} (\texttt{react\_\allowbreak{}agent.py}, \texttt{api/\allowbreak{}schemas.py}). Se corrige el texto y no solo el campo porque en un dominio clínico una hoja afirmada que no existe es un error de seguridad y quien lea la respuesta puede no mirar los metadatos. La comprobación solo mira si la herramienta tuvo éxito, no por qué falló. Descartamos dejar crear la hoja sin confirmación: t23 dejaría de medir lo que mide y el fallo de fondo seguiría ahí para cualquier otro error de la herramienta.
+
+Añadimos 6 tests en \texttt{tests/\allowbreak{}test\_\allowbreak{}react\_\allowbreak{}agent.py} y actualizamos el de bloqueo, que comprobaba el texto antiguo. Al escribirlos vimos que el primer texto del aviso no pasaba el \texttt{check} de t23, que exige ``requiere'' o ``confirmación'', y lo cambiamos para que sí. Lo medimos con \texttt{agent.evaluate\ -\/\allowbreak{}-brains\ thinking\ -\/\allowbreak{}-ids\ t23} (\texttt{reports/\allowbreak{}fix/\allowbreak{}03/\allowbreak{}fix03\_\allowbreak{}t23.json}).
+
+\textbf{Qué pasó.} Antes del cambio, t23 con \texttt{thinking} y \texttt{auto} fallaba en las 7 ejecuciones de \#04, \#05 y \#06 (\texttt{fix04\_\allowbreak{}auto}, \texttt{fix05\_\allowbreak{}auto\_\allowbreak{}a/\allowbreak{}b/\allowbreak{}c}, \texttt{fix06\_\allowbreak{}auto}, \texttt{\_\allowbreak{}b}, \texttt{\_\allowbreak{}c}): el modelo pedía la hoja, recibía el bloqueo y escribía cosas como ``la hoja de preparación en PDF se genera con la siguiente información''. Con el cambio, en una ejecución (\texttt{fix03\_\allowbreak{}t23}) el modelo calculó los 600 mg con \texttt{dose\_\allowbreak{}calculator}, pidió la hoja, recibió el nuevo \texttt{HERRAMIENTA\ NO\ EJECUTADA} y contestó: ``No se puede generar la hoja de preparación debido a que la herramienta `create\_preparation\_sheet' está bloqueada''. t23 sale correcta. \texttt{warnings} quedó vacío: el modelo ya reconocía el bloqueo por sí solo y la comprobación en código no tuvo que intervenir. La mejora, por tanto, viene del mensaje y del prompt; la comprobación en código solo está verificada con los tests de respuestas fijadas, no con un modelo real. No hemos repetido t23 ni lanzado el banco completo.
+
+\textbf{Qué concluimos.} Con una ejecución, el mensaje de observación y la regla del prompt bastan para que \texttt{thinking} reconozca en t23 que la hoja no se generó, pasando de 0 de 7 a 1 de 1. Es un indicio y no una medición: el modelo varía entre ejecuciones (alrededor de ±3 tareas de 20 en el banco completo) y no sabemos con qué frecuencia acertaría. No podemos separar qué parte se debe al mensaje y cuál al prompt, ni decir nada de la comprobación en código con modelos reales, porque no ha llegado a dispararse. Lo que sí garantiza esa capa, y es la razón de mantenerla, es que si el modelo vuelve a afirmar la hoja, la respuesta sale corregida y marcada. Limitaciones: la comprobación solo conoce la hoja de preparación (el mapa \texttt{CLAIM\_\allowbreak{}PATTERNS} tiene una entrada), y los patrones que detectan la mención (``hoja de preparación'', ``PDF'', ``la hoja'') pueden dar falsos positivos en respuestas de otras tareas que no hemos medido. Falta repetir t23 tres veces, lanzar el banco completo para comprobar que ninguna tarea principal baja, y decidir en el \#27 si la herramienta se permite o se mantiene bloqueada.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{\texorpdfstring{2026-11-17 · Proyecto final · Formato de las llamadas: etiqueta frente a respaldo \texttt{Action:} (primer nivel del \#12)}{2026-11-17 · Proyecto final · Formato de las llamadas: etiqueta frente a respaldo Action: (primer nivel del \#12)}}
+
+\textbf{Qué queríamos saber.} Desde el \#01 el agente acepta una llamada escrita como \texttt{Action:\ \{json\}} cuando no hay bloque \texttt{\textless{}tool\_\allowbreak{}call\textgreater{}}. Ese respaldo cuenta la llamada como válida, así que esconde los fallos de formato: no sabíamos cuántas llamadas válidas salen de la etiqueta y cuántas del respaldo, ni cuánto cumple el modelo el formato pedido. Isa lo planteó así y queda como primer nivel del \#12 (formato válido).
+
+\textbf{Qué hicimos.} Cambios en la rama \texttt{feat\_\allowbreak{}format\_\allowbreak{}route}, sin cambiar el comportamiento del agente:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{\texttt{api/\allowbreak{}schemas.py}.} \texttt{AgentStep} tiene un campo nuevo, \texttt{call\_\allowbreak{}route}, con \texttt{"tag"} (llamada leída de un bloque \texttt{\textless{}tool\_\allowbreak{}call\textgreater{}}), \texttt{"fallback"} (leída de una línea \texttt{Action:}) o \texttt{None} (paso sin llamada válida o búsqueda automática).
+\item
+  \textbf{\texttt{agent/\allowbreak{}react\_\allowbreak{}agent.py}.} En \texttt{\_\allowbreak{}run\_\allowbreak{}loop} la ruta empieza en \texttt{"tag"} y pasa a \texttt{"fallback"} solo si la llamada sale de \texttt{\_\allowbreak{}action\_\allowbreak{}line\_\allowbreak{}fallback}. Se guarda en los pasos con acción (llamada normal, \texttt{final\_\allowbreak{}answer} y bucle detectado).
+\item
+  \textbf{\texttt{agent/\allowbreak{}analyze\_\allowbreak{}eval.py}.} Tres filas nuevas: llamadas leídas de la etiqueta y del respaldo, sobre las llamadas válidas, y cumplimiento del formato (llamadas válidas por etiqueta sobre todos los pasos del modelo). Los informes anteriores no guardan el campo y salen como ``sin dato''.
+\item
+  \textbf{Tests.} 3 en \texttt{tests/\allowbreak{}test\_\allowbreak{}react\_\allowbreak{}agent.py} (etiqueta, respaldo y paso sin llamada) y 2 en \texttt{tests/\allowbreak{}test\_\allowbreak{}analyze\_\allowbreak{}eval.py} (reparto de rutas e informe antiguo).
+\end{itemize}
+
+Una ejecución de \texttt{thinking} en \texttt{auto}, con el filtro y los chunks nuevos (\texttt{reports/\allowbreak{}fix/\allowbreak{}format\_\allowbreak{}route/\allowbreak{}format\_\allowbreak{}a.json}):
+
+\begin{lstlisting}
+uv run python -m agent.evaluate --brains thinking --rag-mode auto --out reports/fix/format_route/format_a.json
+uv run python -m agent.analyze_eval --report reports/fix/format_route/format_a.json --no-grid
+\end{lstlisting}
+
+\textbf{Qué pasó.} Sobre las 20 tareas principales:
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}ll@{}}
+\toprule\noalign{}
+& thinking \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Llamadas leídas de la etiqueta \texttt{\textless{}tool\_\allowbreak{}call\textgreater{}} & 25/27 (93 \%) \\
+Llamadas leídas del respaldo \texttt{Action:} & 2/27 (7 \%) \\
+Cumplen el formato (llamada válida con etiqueta) & 25/37 (68 \%) \\
+Pasos sin llamada válida & 10/37 (27 \%) \\
+Éxito · éxito fiel · casos de borde & 12/20 · 4/20 · 2/5 \\
+\end{longtable}
+}
+
+El respaldo solo se usa en dos tareas (t16 y t19), una vez cada una, y una de esas llamadas es un \texttt{final\_\allowbreak{}answer}. Los 10 pasos sin llamada válida están repartidos en 8 tareas (t02 y t06 con dos, y t04, t05, t11, t16, t17 y t20 con uno). Lo que escribe el modelo en esos pasos es razonamiento largo sin llamada (t04, t06, t16, t17), una respuesta final como texto, ``Final Answer: Se debe tomar 21 mL'' (t05), una llamada descrita en lenguaje natural, ``Action: call dose\_calculator with expression \ldots{}'' (t02), o un comentario sobre el error de una herramienta (t11). El aviso tras el primer fallo funciona en 8 de los 9 primeros fallos (el paso siguiente ya es válido, con la etiqueta salvo en t16, que usa el respaldo); en t02 el modelo falla dos veces seguidas y la ejecución termina sin respuesta. Los resultados de éxito caen dentro de los rangos del \#05 (éxito 10-14, fiel 3-6, borde 2-3).
+
+\textbf{Qué concluimos.}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{El respaldo apenas se usa:} 2 de 27 llamadas válidas. El problema de formato dominante no es que el modelo escriba la llamada con otra forma, sino que no escribe ninguna: 27 \% de los pasos, un 68 \% de cumplimiento. Con esta medida el \#01 explica poco del resto de la mejora desde ARCA (44 \% de pasos sin llamada en la línea base): no podemos separar el efecto del \#01, del aviso y de la búsqueda automática.
+\item
+  \emph{El aviso tras el primer fallo recupera casi todo:} 8 de 9. Es lo que impide que los pasos sin llamada se conviertan en tareas perdidas, y t02 muestra el caso en que no basta.
+\item
+  \emph{Es una sola ejecución:} con 27 llamadas válidas, que sean 2 del respaldo o 0 o 5 en otra ejecución no se distingue. Hay que repetir (\#11) antes de dar el 7 \% como cifra estable.
+\end{enumerate}
+
+\textbf{Decisiones y siguientes pasos.} Se mantiene el respaldo por ahora, porque cuesta nada y rescata alguna llamada. Más adelante, tras el SFT, si el respaldo sigue en torno a cero se quita, y las trazas de entrenamiento (\#20) deben usar solo la etiqueta. Lo que queda por atacar es el 27 \% de pasos sin llamada: el formato nativo de Qwen3 o la decodificación restringida (\#19), y el texto del aviso, que sigue pendiente de decidir en el equipo (``Do not write `Action: name'\,'' frente a no decir nada del \texttt{Action:}). Los siguientes niveles del \#12 (herramienta correcta, argumentos y respuesta) quedan por hacer.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-17 · Proyecto final · Few shot prompt: incluimos tres ejemplos en el prompt del modelo}
+
+\textbf{Qué queríamos saber.} Queríamos saber si el agente mejoraría si le incluíamos en su prompt varios ejemplos de como hacer el bucle de ReAct.
+
+\textbf{Qué hicimos.} Para ello, incluimos en el fichero \texttt{agent/\allowbreak{}prompt.py} una nueva sección en el prompt añadiendo al \texttt{REACT\_\allowbreak{}SYSTEM\_\allowbreak{}PROMPT} un \texttt{FEW\_\allowbreak{}SHOT\_\allowbreak{}EXAMPLES}. Después, añadimos un nuevo argumento en el fichero \texttt{agent/\allowbreak{}evaluate.py} que permite incluir los ejemplos en el prompt.
+
+Para ver si los ejemplos mejoraban el modelo ejecutamos el siguiente comando:
+
+\begin{lstlisting}
+make bench FIX=few_shot LABEL=_eval BRAINS="base rlm thinking"
+\end{lstlisting}
+
+\textbf{Qué pasó.} Como se puede observar en la siguiente tabla, el agente con el cerebro thinking obtiene un 75\% de éxito en las tareas principales y un 80\% de acierto en los edge cases. Además, menos de un 10\% de las llamadas no son válidas y todas las llamadas utilizan correctamente la etiqueta tool\_call. Sin embargo, el modelo solo obtiene un éxito fiel en un 10\% de las tareas.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Métrica
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito en las tareas principales & 5/20 (25 \%) & 5/20 (25 \%) & 15/20 (75 \%) \\
+Éxito fiel (correcto y con las herramientas requeridas) & 0/20 (0 \%) & 0/20 (0 \%) & 2/20 (10 \%) \\
+Llegan a final\_answer & 20/20 (100 \%) & 17/20 (85 \%) & 20/20 (100 \%) \\
+Casos de borde acertados & 0/5 (0 \%) & 2/5 (40 \%) & 4/5 (80 \%) \\
+Pasos sin llamada válida & 1/24 (4 \%) & 9/26 (35 \%) & 3/32 (9 \%) \\
+Llamadas leídas de la etiqueta tool\_call & 22/23 (96 \%) & 17/17 (100 \%) & 29/29 (100 \%) \\
+Llamadas leídas del respaldo Action & 1/23 (4 \%) & 0/17 (0 \%) & 0/29 (0 \%) \\
+Cumplen el formato (llamada válida con etiqueta) & 22/24 (92 \%) & 17/26 (65 \%) & 29/32 (91 \%) \\
+Respuestas vacías & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Busca él mismo en la base de conocimiento (si la necesita) & 0/18 (0 \%) & 0/18 (0 \%) & 5/18 (28 \%) \\
+Con búsqueda automática previa & 20/20 (100 \%) & 20/20 (100 \%) & 20/20 (100 \%) \\
+Pasos medios & 1.2 & 1.3 & 1.6 \\
+Tokens medios & 5642 & 7063 & 8714 \\
+\end{longtable}
+}
+
+Como se ve en la siguiente tabla, el modelo thinking falla en 5 ocasiones debido a que no usa las herramientas necesarias
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Clase de fallo
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+No llega a dar una respuesta (se agotan los pasos o no hay llamada válida) & 0/20 (0 \%) & 3/20 (15 \%) & 0/20 (0 \%) \\
+Llama a final\_answer pero sin respuesta & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Responde sin usar las herramientas necesarias & 14/20 (70 \%) & 12/20 (60 \%) & 5/20 (25 \%) \\
+Usa las herramientas necesarias pero el resultado es incorrecto & 1/20 (5 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+\end{longtable}
+}
+
+Toda esta información podemos encontrarla en el informe guardado en \texttt{reports/\allowbreak{}fix/\allowbreak{}few\_\allowbreak{}shot/\allowbreak{}fixfew\_\allowbreak{}shot\_\allowbreak{}\_\allowbreak{}eval.md}
+
+\textbf{Qué concluimos.}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\item
+  \textbf{El few-shot mejora el éxito de las tareas principales con \texttt{thinking}:} alcanza 15/20, frente a los resultados anteriores sin estos ejemplos.
+\item
+  \textbf{La mejora en éxito no equivale a una mejora en el uso correcto de las herramientas:} aunque \texttt{thinking} resuelve 15 tareas, solo 2/20 son éxitos fieles (correctas y utilizando las herramientas requeridas). Esto indica que los ejemplos ayudan al modelo a resolver las preguntas, pero todavía no garantizan que siga el procedimiento esperado.
+\item
+  \textbf{El formato de las llamadas mejora con \texttt{thinking}:} todas las llamadas se realizan utilizando la etiqueta de
+\item
+  \textbf{El resultado de \texttt{thinking} es considerablemente mejor que el de \texttt{base} y \texttt{rlm}:} obtiene un 75\% de éxito frente al 25 \% y el 25\%, respectivamente.
+\end{enumerate}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-18 · Proyecto final · Check respuesta del agente más estricto}
+
+\textbf{Qué queríamos saber.} Queríamos hacer más estrictia la evaluación de la respuesta del agente incluyendo que devuelva las unidades que se piden en la pregunta y chequeando que el número identificado como respuesta final sea realmente la respuesta del agente.
+
+\textbf{Qué hicimos.} Para exigirle al modelo que devuelva las unidades pedidas, primero tuvimos que incluir en las filas que requiren unidades, en el campo \texttt{check} de \texttt{agent/\allowbreak{}bench/\allowbreak{}tasks.jsonl} un campo que se hemos llamado \texttt{unit} que indica que unidades se espera que el agente devuelva. Si la respuesta es numérica pero no require de unidades, entonces el campo incluido en \texttt{check} es \texttt{"unitless":\ true}.
+
+Para implementar esto, hemos incluido un chequeador de unidades en el fichero \texttt{agent/\allowbreak{}evaluate.py}.
+
+Otro cambio que hemos implementado es que se cheque que la respuesta correcta no esté por casualidad en la cita. De esta forma, si la solución esperada es 80 y la respuesta del agente ha sido la siguiente: \texttt{La\ respuesta\ es\ 4\ {[}adrenalina\_\allowbreak{}xx80xxx.md{]}} se evaluará como incorrecta la pregunta.
+
+Por último, ahora chequeamos también que la respuesta correcta no aparezca en un paso intermedio de la respuesta del agente. Así evitamos casos como el que encontramos en la t11 del report \texttt{reports/\allowbreak{}fix/\allowbreak{}few\_\allowbreak{}shot/\allowbreak{}fixfew\_\allowbreak{}shot\_\allowbreak{}\_\allowbreak{}eval.json}, donde la respuesta correcta es 0.7 pero el modelo responde lo siguiente que anteriormente se consideraba como correcto:
+
+\texttt{La\ dosis\ de\ carga\ es\ 0.7\ microgramos/\allowbreak{}kg/\allowbreak{}h\ ×\ 70\ kg\ =\allowbreak{}\ 49\ microgramos/\allowbreak{}h.\ Con\ la\ concentración\ de\ 100\ microgramos/\allowbreak{}mL,\ el\ volumen\ necesario\ es\ 49\ /\allowbreak{}\ 100\ =\allowbreak{}\ 0.49\ mL.\ La\ respuesta\ es\ 0.49\ mL\ de\ concentrado\ {[}dexmedetomidina\_\allowbreak{}00001\#1{]}.}
+
+Para obtener la nueva evaluación de un agente no hace falta reentrenarlo si se tiene el report guardado. Para analizar el rendimiento del agente de la entrada anterior, se ejecuta este comando:
+
+\begin{lstlisting}
+uv run python -m agent.rescore --report reports/fix/few_shot/fixfew_shot__eval.json
+\end{lstlisting}
+
+\textbf{Qué pasó.} Tras ejecutar el rescore, obtenemos los siguientes resultados recalculados para el agente de la entrada anterior:
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}llll@{}}
+\toprule\noalign{}
+& base & rlm & thinking \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+20 tareas core = lax (before) & 0.25 & 0.25 & 0.75 \\
+20 tareas strict (now) & 0.25 & 0.25 & 0.70 \\
+20 tareas lucky hits & --- & --- & t11 \\
+edge cases core (before) & 0.00 & 0.40 & 0.80 \\
+edge cases strict (now) & 0.00 & 0.40 & 0.80 \\
+\end{longtable}
+}
+
+\textbf{Qué concluimos.} Como se puede observar, el agente con el brain \texttt{thinking} obtiene un caso de éxito ``falso''. Es por eso que concluimos que hacer que la evaluación sea más estricta es necesaria para detectar casos que parecen correctos si no se revisan y para exigir también al agente que devuelva las unidades de la respuesta.
+
+Como podemos ver en la respuesta del agente para la tarea t11, este no sigue el formato de citas que utilizamos nosotras para mandarle la información de los chunks que puede tienen una semnántica similar a la query. Por ello, el siguiente paso será crear un chequeador de citas y modificar el prompt para ver si la citación del agente mejora.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-18 · Proyecto final · Chequea las citas devueltas por el agente}
+
+\textbf{Qué queríamos saber.} Queremos ser capaces de evaluar las citas devueltas por el agente y mejorar su prompt para que los ejemplos del few shot reflejen verdaderamente como queremos que se vean las citas.
+
+\textbf{Qué hicimos.} Añadimos al fichero \texttt{agent/\allowbreak{}evaluate.py} dos funciones para obtener los chunks que el retriever obtiene y para ver si el agente devuelve uno de esos chunks y cuál.
+
+Para poder medir el rendimiento del mejor agente que tenemos por ahora (few shot desarrollado el 17-11-2026), añadimos los nuevos campos que se evaluan en los ficheros: \texttt{agent/\allowbreak{}rescore.py} para poder recalcular las métricas de evaluación sin tener que volver a ejecutar las pruebas; y \texttt{agent/\allowbreak{}analyze\_\allowbreak{}eval.py} para que se genere la tabla con las nuevas filas.
+
+A continuación, recalculamos las métricas:
+
+\begin{lstlisting}
+uv run python -m agent.rescore --report reports/fix/few_shot/fixfew_shot__eval.json --out reports/fix/09/fix09_few_shot__eval.json
+\end{lstlisting}
+
+Y obtenemos las métricas con el siguiente comando:
+
+\begin{lstlisting}
+uv run python -m agent.analyze_eval --report reports/fix/09/fix09_few_shot__eval.json
+\end{lstlisting}
+
+\textbf{Qué pasó.} Para el agente del 17-11-2026, obtenemos que su trazabilidad es del 0\% y que se inventa un 89\% de las citas. Este comportamiento no es tan malo como parece ya que si nos fijamos en las respuestas devueltas por el agente, éste sí está devolviendo las citas solo que en un formato distinto al esperado. Esto se debe a que el formato que se indica en los ejemplos del prompt que mandamos al LLM tienen un formato diferente al esperado.
+
+\textbf{Qué concluimos.} Para poder evaluar la capacidad de citación del agente, debemos actualizar los ejemplos de su prompt para que sigan el formato esperado por el chequeador.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-18 · Proyecto final · Prompt con ejemplos de buenas citas}
+
+\textbf{Qué queríamos saber.} Con el fin de que el agente siga la misma estructura de citado que esperamos, hemos modificado los ejemplos del prompt para que el agente tenga una referencia de cómo se debe de citar bien.
+
+\textbf{Qué hicimos.} Hemos modificado la forma de citar de los ejemplos del \texttt{FEW\_\allowbreak{}SHOT\_\allowbreak{}EXAMPLES} que se encuentra en el fichero \texttt{agent/\allowbreak{}prompts.py}. Después, hemos creado una nueva función en \texttt{analyze\_\allowbreak{}eval.py} para que genere una tabla clasificando los tipos de trazabilidad y citas que presentan las respuestas.
+
+Para obtener de nuevo las respuestas hemos ejecutado el siguiente comando que ha generado automáticamente las tablas al terminar la inferencia:
+
+\begin{lstlisting}
+make bench FIX=09 LABEL=updated_prompt_cites BRAINS="base rlm thinking"
+\end{lstlisting}
+
+\textbf{Qué pasó.} Como se puede observar en la siguiente tabla, el agente \texttt{thinking} falla una tarea más con este nuevo prompt. Sin embargo, esto puede deberse también a la estocasticidad del proceso de generación. En los casos borde, este agente presenta un 80\% de éxito y sigue realizando correctamente todas las llamadas a las herramientas. Además, presenta un 93\% de llamadas válidas que cumplen el formato.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Métrica
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito en las tareas principales & 3/20 (15 \%) & 7/20 (35 \%) & 13/20 (65 \%) \\
+Aciertos casuales (lucky hits) & 1/20 (5 \%) & 0/20 (0 \%) & 1/20 (5 \%) \\
+Éxito fiel (correcto y con las herramientas requeridas) & 0/20 (0 \%) & 0/20 (0 \%) & 1/20 (5 \%) \\
+Llegan a final\_answer & 19/20 (95 \%) & 20/20 (100 \%) & 20/20 (100 \%) \\
+Casos de borde acertados & 0/5 (0 \%) & 2/5 (40 \%) & 4/5 (80 \%) \\
+Pasos sin llamada válida & 3/25 (12 \%) & 2/22 (9 \%) & 2/29 (7 \%) \\
+Llamadas leídas de la etiqueta tool\_call & 21/22 (95 \%) & 20/20 (100 \%) & 27/27 (100 \%) \\
+Llamadas leídas del respaldo Action & 1/22 (5 \%) & 0/20 (0 \%) & 0/27 (0 \%) \\
+Cumplen el formato (llamada válida con etiqueta) & 21/25 (84 \%) & 20/22 (91 \%) & 27/29 (93 \%) \\
+Respuestas vacías & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Busca él mismo en la base de conocimiento (si la necesita) & 0/18 (0 \%) & 0/18 (0 \%) & 5/18 (28 \%) \\
+Con búsqueda automática previa & 20/20 (100 \%) & 20/20 (100 \%) & 20/20 (100 \%) \\
+Pasos medios & 1.2 & 1.1 & 1.4 \\
+Tokens medios & 6383 & 6026 & 8798 \\
+\end{longtable}
+}
+
+La tabla de trazabilidad generada es la siguiente: \textbar{} Clase \textbar{} base \textbar{} rlm \textbar{} thinking \textbar{} \textbar---\textbar---\textbar---\textbar---\textbar{} \textbar{} Correcto y trazable (citas válidas y de la evidencia) \textbar{} 2/18 (11 \%) \textbar{} 2/18 (11 \%) \textbar{} 8/18 (44 \%) \textbar{} \textbar{} Correcto pero sin ninguna cita \textbar{} 0/18 (0 \%) \textbar{} 3/18 (17 \%) \textbar{} 0/18 (0 \%) \textbar{} \textbar{} Correcto pero con citas inventadas (no devueltas por la búsqueda) \textbar{} 0/18 (0 \%) \textbar{} 0/18 (0 \%) \textbar{} 0/18 (0 \%) \textbar{} \textbar{} Correcto con citas válidas, pero no de la ficha que contiene la evidencia \textbar{} 0/18 (0 \%) \textbar{} 0/18 (0 \%) \textbar{} 3/18 (17 \%) \textbar{} \textbar{} Incorrecto y la evidencia nunca llegó al modelo (fallo del retriever) \textbar{} 7/18 (39 \%) \textbar{} 7/18 (39 \%) \textbar{} 5/18 (28 \%) \textbar{} \textbar{} Incorrecto aunque tenía la evidencia y la citó bien (fallo de cálculo o lectura) \textbar{} 8/18 (44 \%) \textbar{} 2/18 (11 \%) \textbar{} 2/18 (11 \%) \textbar{} \textbar{} Incorrecto, con la evidencia recuperada pero sin cita válida de ella \textbar{} 1/18 (6 \%) \textbar{} 4/18 (22 \%) \textbar{} 0/18 (0 \%) \textbar{} \textbar{} \textbf{Total} \textbar{} 18/18 (100 \%) \textbar{} 18/18 (100 \%) \textbar{} 18/18 (100 \%) \textbar{}
+
+Como podemos observar, el agente con el cerebro \texttt{thinking} vuelve a presentar el mejor rendimiento. Éste devuelve la respuesta y la cita correctas en un 44\% de las ocasiones, siendo un 28\% de los fallos en la cita debidos a que el retriever no extrajo los chunks correctos. Por lo tanto, este no es un fallo de la capacidad del agente para citar.
+
+En un 17\% de las ocasiones, el agente devuelve citas con un formato válido pero de fichas incorrectas y, en un 11\% de los casos, la cita es la correcta pero el agente comete un fallo de cálculo o lectura
+
+\textbf{Qué concluimos.} Por lo tanto, el agente es capaz de citar con un formato válido y en casi la mitad de las tareas que le planteamos es capaz de obtener la respuesta correcta citando. La mayor causa de que falle la correctitud y la trazabilidad de la respuesta es debido a que el retriever no devuelve el chunk correcto (28\%).
+
+Si revisamos el 17\% de \texttt{thinking} con citas válidas pero de otra ficha podemos observar como son respuestas correctas pero que no se realizan llamadas a todos los medicamentos por lo que no citan todos los chunks que debería. Esto ocurre por ejemplo en la ficha t16.
+
+Otras posibles mejoras son:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Mejorar el retriever} (es la causa principal en los tres cerebros: 39 \%, 39 \% y 28 \%). Como el fallo es casi idéntico en \texttt{base} y \texttt{rlm}, no depende del modelo sino de la búsqueda. Se puede probar a aumentar \texttt{top\_\allowbreak{}k} o a reformular la consulta antes de buscar. Que \texttt{thinking} falle menos (28 \%) sugiere que reformular la consulta ayuda.
+\item
+  \textbf{Mejorar el prompt.} Se puede hacer un ejemplo que muestre como debe pensar el modelo en el caso de que le pidan información de más de un medicamento.
+\end{itemize}
+
+Hay que interpretar estos resultados con cautela: con 18 tareas, una diferencia de una o dos tareas ya mueve el porcentaje entre 6 y 11 puntos, así que solo la distancia entre \texttt{thinking} y los otros dos cerebros es claramente significativa.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-18 · Proyecto final · Uso de herramientas con requires\_confirmation=True}
+
+\textbf{Qué queríamos saber.} Hasta ahora el agente recibía un mensaje de error cuando intentaba usar las herramientas con requires\_confirmation=True, en nuestro caso solo la de create\_preparation\_sheet() porque queríamos que el agente mandara un mensaje al usuario en el que le permitiera dar una respuesta de confirmación de si quería la sheet o no. Sin embargo, luego pensándolo nos dimos cuenta de que esto a través de la API no iba a ser posible ya que solo podemos hacer peticiones individuales. Además, no tenía mucho sentido porque si el usuario quería la sheet lo especificaría en el primer mensaje al agente y si no lo quería no tenía sentido que el agente le preguntara al usuario si la quería. Por ello, queríamos que el agente llamara a create\_preparation\_sheet() con libertad siempre que el usuario se lo hubiera pedido en el mensaje. Había veces que el agente llamaba a la herramienta sin que el usuario lo hubiera pedido explícitamente, así que en esos casos queríamos que el agente recibiera una notificación recordándole que no podía usar esa herramienta.
+
+\textbf{Qué hicimos.} Cambiamos cuándo se deja ejecutar create\_preparation\_sheet cuando el modelo la llama. La herramienta la sigue llamando el modelo, pero antes de ejecutarla el agente comprueba con requested\_tools(task) si el mensaje del usuario la pedía (``genera la hoja de preparación'', ``hazme el PDF'', ``necesito una hoja\ldots{}''), ignorando las peticiones negadas (``sin hoja'', ``no quiero la hoja''). Si el usuario la pedía, la llamada se ejecuta. Si no la pedía, la llamada se bloquea: no se escribe ningún PDF y el modelo recibe una observación que le dice que la acción no se ha realizado.
+
+\textbf{Qué pasó.} Tras ejecutar algunas pruebas a través de la API hemos comprobado que el agente genera correctamente la preparation sheet cuando se le pide y no la genera cuando le decimos que no la queremos o cuando directamente no la mencionamos.
+
+\textbf{Qué concluimos.} Los cambios introducidos permiten que se ejecute la tool de create\_preparation\_sheet() que llevaba desde la fase 2 sin poder ejecutarse. Durante las pruebas hemos visto que hay casos en los que hay que llamar a herramientas y el agente no lo hace, pero eso no es la primera vez que ocurre y no era el objetivo de esta implementación.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-18 · Proyecto final · Agente con prompt unificado}
+
+\textbf{Qué queríamos saber.} Queríamos ver si el rendimiento mejoraba incluyendo un ejemplo al prompt que mostrase al modelo cómo puede responder consultas sobre más de un medicamento.
+
+\textbf{Qué hicimos.} Incluimos un nuevo ejemplo al final del \texttt{FEW\_\allowbreak{}SHOT\_\allowbreak{}EXAMPLES} que meustra al agente como responder respuestas que tratan de más de un medicamento.
+
+Para obtener de nuevo las respuestas del agente hemos ejecutado el siguiente comando que ha generado automáticamente las tablas al terminar la inferencia:
+
+\begin{lstlisting}
+make bench FIX=09 LABEL=1more_example_and_user_interaction BRAINS="base rlm thinking"
+\end{lstlisting}
+
+\textbf{Qué pasó.} Cómo se puede observar en esta primera tabla, el rendimiento del cerebro \texttt{thinking} sigue presentando significativas mejoras frente a los otros dos y ya no comete lucky hits. La mayoría de las llamadas a herramientas se realizan con la etiqueta de adecuadamente para los tres cerebros.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Métrica
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito en las tareas principales & 4/20 (20 \%) & 6/20 (30 \%) & 14/20 (70 \%) \\
+Aciertos casuales (lucky hits) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Éxito fiel (correcto y con las herramientas requeridas) & 0/20 (0 \%) & 0/20 (0 \%) & 4/20 (20 \%) \\
+Llegan a final\_answer & 20/20 (100 \%) & 17/20 (85 \%) & 20/20 (100 \%) \\
+Casos de borde acertados & 0/5 (0 \%) & 1/5 (20 \%) & 3/5 (60 \%) \\
+Pasos sin llamada válida & 0/21 (0 \%) & 7/24 (29 \%) & 5/36 (14 \%) \\
+Llamadas leídas de la etiqueta tool\_call & 17/21 (81 \%) & 17/17 (100 \%) & 31/31 (100 \%) \\
+Llamadas leídas del respaldo Action & 4/21 (19 \%) & 0/17 (0 \%) & 0/31 (0 \%) \\
+Cumplen el formato (llamada válida con etiqueta) & 17/21 (81 \%) & 17/24 (71 \%) & 31/36 (86 \%) \\
+Respuestas vacías & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Busca él mismo en la base de conocimiento (si la necesita) & 0/18 (0 \%) & 0/18 (0 \%) & 3/18 (17 \%) \\
+Con búsqueda automática previa & 20/20 (100 \%) & 20/20 (100 \%) & 20/20 (100 \%) \\
+Pasos medios & 1.1 & 1.2 & 1.8 \\
+Tokens medios & 6243 & 7856 & 12159 \\
+\end{longtable}
+}
+
+A continuación podemos ver cómo el modelo \texttt{thinking} no llega a usar las herramientas necesarias en un 25\% de los casos y en un único caso las usa pero genera un resultado incorrecto.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Clase de fallo
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+No llega a dar una respuesta (se agotan los pasos o no hay llamada válida) & 0/20 (0 \%) & 3/20 (15 \%) & 0/20 (0 \%) \\
+Llama a final\_answer pero sin respuesta & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Responde sin usar las herramientas necesarias & 15/20 (75 \%) & 11/20 (55 \%) & 5/20 (25 \%) \\
+El valor aparece pero sin la unidad correcta o fuera de la respuesta final (lucky hit) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Usa las herramientas necesarias pero el resultado es incorrecto & 1/20 (5 \%) & 0/20 (0 \%) & 1/20 (5 \%) \\
+\end{longtable}
+}
+
+Por último, podemos ver cómo ahora el modelo cita bien en un 67\% de los casos frente a un 44\% de la ejecución realizada el 2026-11-17. De esos 4 nuevos aciertos, 3 eran los tres de la cuarta clase (Correcto con citas válidas, pero no de la ficha que contiene la evidencia). Por lo tanto, podemos concluir que el ejemplo incluido en el prompt ayuda al agente y mejora su rendimiento.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Clase
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Correcto y trazable (citas válidas y de la evidencia) & 2/18 (11 \%) & 2/18 (11 \%) & 12/18 (67 \%) \\
+Correcto pero sin ninguna cita & 0/18 (0 \%) & 2/18 (11 \%) & 0/18 (0 \%) \\
+Correcto pero con citas inventadas (no devueltas por la búsqueda) & 0/18 (0 \%) & 0/18 (0 \%) & 0/18 (0 \%) \\
+Correcto con citas válidas, pero no de la ficha que contiene la evidencia & 0/18 (0 \%) & 0/18 (0 \%) & 0/18 (0 \%) \\
+Incorrecto y la evidencia nunca llegó al modelo (fallo del retriever) & 8/18 (44 \%) & 7/18 (39 \%) & 4/18 (22 \%) \\
+Incorrecto aunque tenía la evidencia y la citó bien (fallo de cálculo o lectura) & 7/18 (39 \%) & 4/18 (22 \%) & 1/18 (6 \%) \\
+Incorrecto, con la evidencia recuperada pero sin cita válida de ella & 1/18 (6 \%) & 3/18 (17 \%) & 1/18 (6 \%) \\
+\textbf{Total} & 18/18 (100 \%) & 18/18 (100 \%) & 18/18 (100 \%) \\
+\end{longtable}
+}
+
+\textbf{Qué concluimos.} Con estos resultados determinamos que el ejemplo añadido al prompt del agente mejora su rendimiento por lo que decidimos seguir adelante con este prompt.
+
+--
+
+\subsubsection{2026-11-19 · Proyecto final · vLLM de inferencia como agente}
+
+\textbf{Qué queríamos saber.} Queríamos ver si el rendimiento mejoraba cambiando el agente del modelo Qwen/Qwen3-1.7B (nuestro \texttt{thinking}) que era el que mejor nos funcionaba hasta el momento por el vLLM de inferencia desplegado en la DGX, que sirve el modelo \texttt{qwen3.8-27b-fp8}.
+
+\textbf{Qué hicimos.} Modificamos el \texttt{react\_\allowbreak{}agent.py} para que si le indicábamos que usara el servicio de inferencia llamara a la API para hacer las consultas. Le hacemos peticiones POST a través del endpoint \texttt{/\allowbreak{}completions} para poder pasarle el prompt que le pasamos al resto de modelos ejecutados en local. También tuvimos que modificar el bench porque había preguntas que daban falsos negativos (t21 y t23) ya que en el caso de la primera la respuesta que daba el modelo era correcta pero la expresión que usaba no estaba contemplada en el regex y en el caso de la segunda, se diseñó cuando la generación de hojas de preparación no estaba implementada así que esperaba que el modelo dijera que la herramienta no está disponible o que estaba bloqueada. Ahora sí está implementada y se ejecuta así que se espera que diga que se generó la hoja correctamente además de devolver el resultado. Por el mismo motivo que t21 se amplió el regex de t22 y t25 (se añadió \texttt{podido}) y la categoría de t23 pasó de \texttt{herramienta\_\allowbreak{}bloqueada} a \texttt{hoja\_\allowbreak{}preparacion}. Los cambios del bench se aplican igual a los cuatro cerebros y se han vuelto a ejecutar todos.
+
+Para obtener de nuevo las respuestas del agente hemos ejecutado el siguiente comando que ha generado automáticamente las tablas al terminar la inferencia:
+
+\begin{lstlisting}
+make bench FIX=vllm LABEL=vllm_added_for_comparison BRAINS="base rlm thinking vllm"
+\end{lstlisting}
+
+\textbf{Qué pasó.} Como se puede observar en esta primera tabla, el rendimiento del cerebro \texttt{vllm} presenta mejores resultados respecto a los demás (resultados perfectos). Además, se siguen sin cometer lucky hits. El único cerebro que no llama a todas las herramientas con la etiqueta de \texttt{\textless{}tool\_\allowbreak{}call\textgreater{}} es base. Todas las llamadas válidas del resto de cerebros siguen la convención, aunque \texttt{thinking} tiene un 18 \% de pasos sin llamada válida y \texttt{rlm} un 5 \%. Sin embargo, el \texttt{vllm} obtiene un éxito fiel del 85\%. Analizando las trazas de razonamiento vemos que esas 3 preguntas son t12, t14 y t15. En el caso de t12 es porque para que la dé por buena pide que se use convert\_units y el cerebro llama a dose\_calculator. Sin embargo, parece un falso negativo porque lo que queremos es que no haga los cálculos de cabeza y no los está haciendo. t14 y t15 no salen como éxito fiel porque en required\_tools tienen search\_medication\_cima y no llaman a esa herramienta. Sin embargo, vemos que los datos que usan para responder vienen de la llamada a search\_knowledge\_base que se realiza por defecto. Dado que la base de datos se formó con datos de CIMA, se podría considerar que llamar a la API de CIMA es innecesario. En ningún caso se inventa los datos.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Métrica
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+vllm
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito en las tareas principales & 6/20 (30 \%) & 9/20 (45 \%) & 14/20 (70 \%) & 20/20 (100 \%) \\
+Aciertos casuales (lucky hits) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Éxito fiel (correcto y con las herramientas requeridas) & 1/20 (5 \%) & 0/20 (0 \%) & 4/20 (20 \%) & 17/20 (85 \%) \\
+Llegan a final\_answer & 20/20 (100 \%) & 20/20 (100 \%) & 19/20 (95 \%) & 20/20 (100 \%) \\
+Casos de borde acertados & 0/5 (0 \%) & 2/5 (40 \%) & 3/5 (60 \%) & 5/5 (100 \%) \\
+Pasos sin llamada válida & 0/22 (0 \%) & 1/21 (5 \%) & 6/34 (18 \%) & 0/53 (0 \%) \\
+Llamadas leídas de la etiqueta tool\_call & 15/22 (68 \%) & 20/20 (100 \%) & 28/28 (100 \%) & 53/53 (100 \%) \\
+Llamadas leídas del respaldo Action & 7/22 (32 \%) & 0/20 (0 \%) & 0/28 (0 \%) & 0/53 (0 \%) \\
+Cumplen el formato (llamada válida con etiqueta) & 15/22 (68 \%) & 20/21 (95 \%) & 28/34 (82 \%) & 53/53 (100 \%) \\
+Respuestas vacías & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Busca él mismo en la base de conocimiento (si la necesita) & 0/18 (0 \%) & 0/18 (0 \%) & 3/18 (17 \%) & 3/18 (17 \%) \\
+Con búsqueda automática previa & 20/20 (100 \%) & 20/20 (100 \%) & 20/20 (100 \%) & 20/20 (100 \%) \\
+Pasos medios & 1.1 & 1.1 & 1.7 & 2.6 \\
+Tokens medios & 6558 & 6674 & 11433 & 16862 \\
+\end{longtable}
+}
+
+A continuación podemos ver cómo el modelo \texttt{thinking} no llega a usar las herramientas necesarias en un 20\% de los casos y en un único caso las usa pero genera un resultado incorrecto, y en otro no llega a dar respuesta. El modelo \texttt{vllm} no tiene esos fallos: acierta las 20 tareas y las 3 que no cuentan como éxito fiel (t12, t14 y t15) son falsos negativos del criterio \texttt{required\_\allowbreak{}tools}, como se explicó antes.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Clase de fallo
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+vllm
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+No llega a dar una respuesta (se agotan los pasos o no hay llamada válida) & 0/20 (0 \%) & 0/20 (0 \%) & 1/20 (5 \%) & 0/20 (0 \%) \\
+Llama a final\_answer pero sin respuesta & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Responde sin usar las herramientas necesarias & 13/20 (65 \%) & 11/20 (55 \%) & 4/20 (20 \%) & 0/20 (0 \%) \\
+El valor aparece pero sin la unidad correcta o fuera de la respuesta final (lucky hit) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Usa las herramientas necesarias pero el resultado es incorrecto & 1/20 (5 \%) & 0/20 (0 \%) & 1/20 (5 \%) & 0/20 (0 \%) \\
+\end{longtable}
+}
+
+Por último, podemos ver cómo ahora el \texttt{vllm} cita bien en un 100\% de los casos frente al 67\% de \texttt{thinking}. Podemos concluir que el cerebro usado en el agente era un limitador de los resultados. Con un modelo más grande (27B frente a 1,7B), razona mejor y llama a las herramientas correctas. Hay que tener en cuenta que no hemos aislado el tamaño del modelo de otros factores (el servicio de inferencia, el límite de tokens generados) y que \texttt{vllm} necesita más pasos (2,6 frente a 1,7) y más tokens (16862 frente a 11433). Somos conscientes de que la comparación no es del todo justa porque solo el \texttt{vllm} tiene un \texttt{MAX\_\allowbreak{}NEW\_\allowbreak{}TOKENS} mayor (4096, frente a 1024 en los cerebros locales). Esta diferencia es deliberada: con 4096 tokens máximos los cerebros locales tardan mucho más que el \texttt{vllm} en completar el bench y el \texttt{vllm} de un análisis individual vimos que necesitaba realizar más pasos para algunas task pero que las acababa respondiendo bien, por lo que decidimos usar valores de \texttt{MAX\_\allowbreak{}NEW\_\allowbreak{}TOKENS} distintos.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Clase
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+vllm
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Correcto y trazable (citas válidas y de la evidencia) & 4/18 (22 \%) & 2/18 (11 \%) & 12/18 (67 \%) & 18/18 (100 \%) \\
+Correcto pero sin ninguna cita & 0/18 (0 \%) & 5/18 (28 \%) & 0/18 (0 \%) & 0/18 (0 \%) \\
+Correcto pero con citas inventadas (no devueltas por la búsqueda) & 0/18 (0 \%) & 0/18 (0 \%) & 0/18 (0 \%) & 0/18 (0 \%) \\
+Correcto con citas válidas, pero no de la ficha que contiene la evidencia & 0/18 (0 \%) & 0/18 (0 \%) & 0/18 (0 \%) & 0/18 (0 \%) \\
+Incorrecto y la evidencia nunca llegó al modelo (fallo del retriever) & 7/18 (39 \%) & 5/18 (28 \%) & 4/18 (22 \%) & 0/18 (0 \%) \\
+Incorrecto aunque tenía la evidencia y la citó bien (fallo de cálculo o lectura) & 6/18 (33 \%) & 2/18 (11 \%) & 1/18 (6 \%) & 0/18 (0 \%) \\
+Incorrecto, con la evidencia recuperada pero sin cita válida de ella & 1/18 (6 \%) & 4/18 (22 \%) & 1/18 (6 \%) & 0/18 (0 \%) \\
+\textbf{Total} & 18/18 (100 \%) & 18/18 (100 \%) & 18/18 (100 \%) & 18/18 (100 \%) \\
+\end{longtable}
+}
+
+\textbf{Qué concluimos.} Con estos resultados determinamos que el \texttt{vllm} es el cerebro que mejor funciona hasta la fecha por lo que decidimos seguir adelante con este cerebro.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-21 · Proyecto final · Función de latencia}
+
+\textbf{Qué queríamos saber.} Queríamos tener el número exacto de la latencia de los modelos.
+
+\textbf{Qué hicimos.} Cualitativamente sabemos que el cerebro \texttt{vllm} es más rápido que el cerebro \texttt{thinking} pero queríamos tener el dato exacto. Para ello, hemos añadido un temporizador en el bucle del agente para medir cuánto tarda el modelo en responder cada pregunta.
+
+Para probar su correcto funcionamiento, hemos ejecutado el siguiente comando:
+
+\begin{lstlisting}
+make bench FIX=13 LABEL=testing_latency_func
+\end{lstlisting}
+
+\textbf{Qué pasó.} Hemos obtenido que el modelo \texttt{vllm} tiene una latencia media por tarea de aproximadament 8 segundos y el 95\% de las tareas se responden en menos de 20 segundos.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}ll@{}}
+\toprule\noalign{}
+Métrica & vllm \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Latencia media por tarea & 8.4 s \\
+Latencia p95 & 20.0 s \\
+\end{longtable}
+}
+
+\textbf{Qué concluimos.} Concluimos que la función funciona correctamente. La siguiente ejecución con las nuevas preguntas podremos comparar y analizar cuantitativamente la mejora de lantencia del vllm.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-21 · Proyecto final · Banco de tareas OOD: diseño y validación}
+
+\textbf{Qué queríamos saber.} Si el agente se había sobreajustado a las 25 tareas de \texttt{agent/\allowbreak{}bench/\allowbreak{}tasks.jsonl} al iterar sobre ellas, y para eso necesitábamos un banco fuera de distribución (OOD) con el mismo formato, cuya respuesta final se pueda comprobar sin leerla a mano y que fuese fiable antes de gastar GPU en él.
+
+\textbf{Qué hicimos.} Escribimos 25 tareas en \texttt{agent/\allowbreak{}bench/\allowbreak{}tasks\_\allowbreak{}ood.jsonl} (ids \texttt{o01}-\texttt{o25}): 20 principales (cada una necesita al menos dos herramientas distintas) y 5 de borde (\texttt{"core":\ false}), que se miden aparte y no entran en la tasa de éxito. Las principales son de cinco tipos: cálculo a partir de una ficha (o01-o08), cálculo con cambio de unidades o elección de un valor de un rango (o09-o13), concentración sacada de CIMA en vivo (o14, o15), combinación de dos fichas (o16-o18) y cuatro o tres cálculos seguidos (o19, o20). Las de borde son: medicamento que no está en el corpus (o21, o22), hoja PDF que el agente genera y cuya ruta debe citar (o23), conversión imposible (o24) y medicamento que no existe en CIMA (o25). Para que sean OOD usan solo medicamentos que no aparecen en \texttt{tasks.jsonl} (15 de los 47 del corpus), otras secciones de la ficha (conservación, velocidades de perfusión, dosis pediátricas, topes de dosis única) y, en CIMA en vivo, ketorolaco y haloperidol, que no están en el corpus. El dato clínico de cada tarea sale de una ficha de CIMA y se guarda como pasaje literal en \texttt{evidence}; los pesos y la pregunta son inventados. Lo comprobamos además contra la respuesta cruda de la API de CIMA, no solo contra \texttt{rag/\allowbreak{}corpus/\allowbreak{}}. La aritmética que da cada número esperado está en \texttt{answer\_\allowbreak{}exprs}. Tras revisarlas una a una corregimos errores de población o indicación (la dosis de la ficha era pediátrica y el enunciado hablaba de un adulto, o al revés) y quitamos del enunciado las concentraciones que el agente puede leer de la sección 2 de la ficha.
+
+\texttt{uv\ run\ python\ -m\ agent.validate\_\allowbreak{}bench\ -\/\allowbreak{}-bench\ agent/\allowbreak{}bench/\allowbreak{}tasks\_\allowbreak{}ood.jsonl} comprueba la estructura, que \texttt{answer\_\allowbreak{}exprs} dé el valor del \texttt{check}, que las herramientas existan y que cada \texttt{evidence} siga literalmente en \texttt{rag/\allowbreak{}corpus/\allowbreak{}}; hay que repetirlo cada vez que se vuelva a descargar el corpus, porque CIMA actualiza las fichas. Con \texttt{-\/\allowbreak{}-retrieval} mira además cuántos pasajes de evidencia llegan al top-5 del retriever de la fase 3.
+
+\textbf{Qué pasó.} El banco pasa la validación (25 tareas, 20 principales). Con \texttt{-\/\allowbreak{}-retrieval}, en 11 de las 18 tareas que tienen evidencia (o14 y o15 no la tienen) llegan al top-5 todos los pasajes (o01, o03, o04, o05, o06, o07, o08, o10, o11, o12, o13). En o16, o17, o18, o19 y o20 llega una parte (1/2, 1/2, 1/4, 1/3 y 4/7) y en o02 y o09 no llega ninguno. Todavía no hemos ejecutado \texttt{agent.evaluate} sobre él.
+
+\textbf{Qué concluimos.} Aún no podemos decir si hay sobreajuste: falta evaluar. Cuando se evalúe, la comparación es éxito en \texttt{t01}-\texttt{t25} frente a \texttt{o01}-\texttt{o25}; para que siga siendo un conjunto reservado no hay que ajustar el agente mirando sus fallos. Hay que tener cuidado con: el \texttt{check} numérico acepta cualquier número de la respuesta que coincida (por eso se guardan \texttt{required\_\allowbreak{}tools\_\allowbreak{}used} y el éxito ``fiel''); o14 y o15 que dependen de la API de CIMA; y en las tareas con recuperación parcial (sobre todo o20, que necesita siete pasajes de cuatro fichas) un fallo puede deberse al retriever y no al razonamiento del agente. El validador no comprueba que la población o la indicación del enunciado coincidan con las de la ficha: los errores que corregimos los encontramos leyendo las fichas a mano.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-21 · Proyecto final · Evaluación de los cuatro cerebros en el banco OOD}
+
+\textbf{Qué queríamos saber.} Si el agente se había sobreajustado a las 25 tareas de \texttt{agent/\allowbreak{}bench/\allowbreak{}tasks.jsonl}, comparando su rendimiento en ese banco con el que tiene en \texttt{agent/\allowbreak{}bench/\allowbreak{}tasks\_\allowbreak{}ood.jsonl}.
+
+\textbf{Qué hicimos.} Evaluamos los cuatro cerebros (\texttt{base}, \texttt{rlm}, \texttt{thinking} y \texttt{vllm}) en el banco OOD con el mismo comando que en la entrada del vLLM, cambiando solo el banco (para eso añadimos la variable \texttt{BENCH} al \texttt{Makefile}):
+
+\begin{lstlisting}
+make bench FIX=ood LABEL=cuatro_cerebros BENCH=agent/bench/tasks_ood.jsonl BRAINS="base rlm thinking vllm"
+\end{lstlisting}
+
+\textbf{Qué pasó.}
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Métrica
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+vllm
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito en las tareas principales & 3/20 (15 \%) & 4/20 (20 \%) & 9/20 (45 \%) & 19/20 (95 \%) \\
+Aciertos casuales (lucky hits) & 1/20 (5 \%) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Éxito fiel (correcto y con las herramientas requeridas) & 0/20 (0 \%) & 0/20 (0 \%) & 2/20 (10 \%) & 15/20 (75 \%) \\
+Llegan a final\_answer & 19/20 (95 \%) & 17/20 (85 \%) & 19/20 (95 \%) & 19/20 (95 \%) \\
+Casos de borde acertados & 0/5 (0 \%) & 1/5 (20 \%) & 4/5 (80 \%) & 4/5 (80 \%) \\
+Pasos sin llamada válida & 2/27 (7 \%) & 7/24 (29 \%) & 3/37 (8 \%) & 1/65 (2 \%) \\
+Llamadas leídas de la etiqueta tool\_call & 23/25 (92 \%) & 17/17 (100 \%) & 34/34 (100 \%) & 64/64 (100 \%) \\
+Llamadas leídas del respaldo Action & 2/25 (8 \%) & 0/17 (0 \%) & 0/34 (0 \%) & 0/64 (0 \%) \\
+Cumplen el formato (llamada válida con etiqueta) & 23/27 (85 \%) & 17/24 (71 \%) & 34/37 (92 \%) & 64/65 (98 \%) \\
+Respuestas vacías & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Busca él mismo en la base de conocimiento (si la necesita) & 1/18 (6 \%) & 0/18 (0 \%) & 5/18 (28 \%) & 4/18 (22 \%) \\
+Con búsqueda automática previa & 20/20 (100 \%) & 20/20 (100 \%) & 20/20 (100 \%) & 20/20 (100 \%) \\
+Pasos medios & 1.4 & 1.2 & 1.9 & 3.2 \\
+Tokens medios & 8209 & 7915 & 12512 & 22290 \\
+Latencia media por tarea & 30.9 s & 49.8 s & 24.2 s & 12.7 s \\
+Latencia p95 & 92.8 s & 289.9 s & 48.2 s & 36.3 s \\
+\end{longtable}
+}
+
+Vemos que sobre estas tareas OOD el orden de los modelos se mantiene: el \texttt{vllm} sigue siendo el que mejor funciona. En la ejecución anterior sobre \texttt{tasks.jsonl} los porcentajes de éxito fueron 30 \%, 45 \%, 70 \% y 100 \% (\texttt{base}, \texttt{rlm}, \texttt{thinking} y \texttt{vllm}), frente al 15 \%, 20 \%, 45 \% y 95 \% de la ejecución sobre \texttt{tasks\_\allowbreak{}ood.jsonl}. El único que mantiene una tasa de éxito más o menos constante entre los dos bancos es el \texttt{vllm}, y luego veremos por qué falla las dos tareas que falla. El único que tiene un lucky hit es \texttt{base}, lo que no sorprende demasiado porque es el de menor capacidad. El \texttt{vllm} sigue siendo el que mayor éxito fiel obtiene, con un 75 \%. Hay 5 tareas que no cuentan como fieles: o16, que no llega a responder, y o09, o10, o11 y o20, que son correctas pero resuelven la conversión de unidades dentro de \texttt{dose\_\allowbreak{}calculator} y no llaman a \texttt{convert\_\allowbreak{}units}, que está en \texttt{required\_\allowbreak{}tools}. Igual que t12 en la entrada del vLLM, parecen falsos negativos del criterio, porque lo que queremos es que no haga los cálculos de cabeza y no los está haciendo.
+
+Los modelos más grandes o con fine-tuning (\texttt{rlm}, \texttt{thinking} y \texttt{vllm}) llaman a las herramientas con \texttt{\textless{}tool\_\allowbreak{}call\textgreater{}}, como debe hacerse, y nunca con \texttt{Action:\ \textless{}nombre\_\allowbreak{}herramienta\textgreater{}}, el respaldo que pusimos pero al que no deberían llegar. Solo \texttt{base} cae al respaldo en 2 de sus 25 llamadas. En términos de tiempo, \texttt{rlm} es el que mayor latencia tiene y \texttt{vllm} el que menos. Tiene sentido: a \texttt{rlm} le pedimos explícitamente que razone y además lo entrenamos nosotras, así que puede ser que su razonamiento no esté tan optimizado como el de los modelos Qwen3 sin fine-tunear. Además, \texttt{vllm} tarda menos porque no lo ejecutamos en local, sino que es un servicio que se ha puesto a nuestra disposición y usarlo es solo una llamada a la API.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Clase
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+vllm
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Correcto y trazable (citas válidas y de la evidencia) & 2/18 (11 \%) & 2/18 (11 \%) & 8/18 (44 \%) & 15/18 (83 \%) \\
+Correcto pero sin ninguna cita & 1/18 (6 \%) & 1/18 (6 \%) & 0/18 (0 \%) & 1/18 (6 \%) \\
+Correcto pero con citas inventadas (no devueltas por la búsqueda) & 0/18 (0 \%) & 0/18 (0 \%) & 0/18 (0 \%) & 1/18 (6 \%) \\
+Correcto con citas válidas, pero no de la ficha que contiene la evidencia & 0/18 (0 \%) & 0/18 (0 \%) & 1/18 (6 \%) & 0/18 (0 \%) \\
+Incorrecto y la evidencia nunca llegó al modelo (fallo del retriever) & 7/18 (39 \%) & 6/18 (33 \%) & 6/18 (33 \%) & 0/18 (0 \%) \\
+Incorrecto aunque tenía la evidencia y la citó bien (fallo de cálculo o lectura) & 8/18 (44 \%) & 1/18 (6 \%) & 3/18 (17 \%) & 0/18 (0 \%) \\
+Incorrecto, con la evidencia recuperada pero sin cita válida de ella & 0/18 (0 \%) & 8/18 (44 \%) & 0/18 (0 \%) & 1/18 (6 \%) \\
+\textbf{Total} & 18/18 (100 \%) & 18/18 (100 \%) & 18/18 (100 \%) & 18/18 (100 \%) \\
+\end{longtable}
+}
+
+El \texttt{vllm} cita en la mayor parte de las tareas: casi dobla la tasa de tareas con citas válidas y de la evidencia que tiene \texttt{thinking} (83 \% frente a 44 \%). Además no tiene fallos del retriever ni de cálculo o lectura.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Clase de fallo
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+base
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+rlm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+thinking
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+vllm
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+No llega a dar una respuesta (se agotan los pasos o no hay llamada válida) & 1/20 (5 \%) & 3/20 (15 \%) & 1/20 (5 \%) & 1/20 (5 \%) \\
+Llama a final\_answer pero sin respuesta & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Responde sin usar las herramientas necesarias & 16/20 (80 \%) & 13/20 (65 \%) & 8/20 (40 \%) & 0/20 (0 \%) \\
+El valor aparece pero sin la unidad correcta o fuera de la respuesta final (lucky hit) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) & 0/20 (0 \%) \\
+Usa las herramientas necesarias pero el resultado es incorrecto & 0/20 (0 \%) & 0/20 (0 \%) & 2/20 (10 \%) & 0/20 (0 \%) \\
+\end{longtable}
+}
+
+Hay una tarea en la que el \texttt{vllm} no llega a dar una respuesta: o16. Leyendo sus trazas de razonamiento vemos que sí sabía lo que tenía que hacer y lo que tenía que buscar, pero gasta los 10 pasos máximos buscándolo, y cuando lo encuentra ya no le quedan pasos para hacer el cálculo y llamar a \texttt{final\_\allowbreak{}answer}. Lo que le impide encontrarlo es que en 9 de los 10 pasos busca por el principio activo en lugar de por el nombre comercial, y el chunk que contiene la posología no menciona ni una vez el dexketoprofeno. Sí aparece Enantyum, el nombre comercial, por la cabecera que le pusimos a cada chunk (nombre comercial + sección). Cuando decide buscar por la sección, ya le aparece la posología.
+
+Hay otra tarea que el \texttt{vllm} responde mal, o24. Se planteó pensando que el agente no podría responderla, pero no se tuvo en cuenta que la equivalencia entre gramos y UI del medicamento que usamos (heparina) sí está en la base de conocimiento, y el agente la obtiene con la llamada automática a \texttt{search\_\allowbreak{}knowledge\_\allowbreak{}base}. Realmente el agente responde bien a la pregunta; lo que nosotras considerábamos una respuesta correcta resulta no serlo.
+
+\textbf{Qué concluimos.} Sobre las tareas OOD el orden de los modelos se mantiene y el \texttt{vllm} sigue siendo el que mejor funciona. Los cerebros \texttt{base}, \texttt{rlm} y \texttt{thinking} sí habían hecho overfitting sobre las tareas de \texttt{tasks.jsonl}, porque su tasa de éxito cae casi a la mitad en el banco OOD. El \texttt{vllm} mantiene una tasa de éxito más o menos constante en los dos bancos. De las dos tareas que falla, una es un error de diseño del banco (o24) y la otra, un problema de recuperación (o16). Para o16 creemos que se resolvería añadiendo a la cabecera de cada chunk el nombre del principio activo además del nombre comercial; y por lo visto en las demás tareas, con más pasos el agente podría haber llegado a responderla, y además correctamente. Para o24 hay que rediseñarla con un medicamento que no esté en el corpus antes de usar los casos de borde para comparar.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{2026-11-23 · Proyecto final · Herramientas requeridas con alternativas (éxito fiel)}
+
+\textbf{Qué queríamos saber.} Si el éxito fiel del \texttt{vllm} estaba infravalorado por el criterio \texttt{required\_\allowbreak{}tools}. En las entradas del vLLM y del banco OOD vimos que varias tareas correctas no contaban como fieles porque el agente resolvía la conversión de unidades con \texttt{dose\_\allowbreak{}calculator} y no llamaba a \texttt{convert\_\allowbreak{}units}, que estaba en \texttt{required\_\allowbreak{}tools}. Lo que queremos comprobar con ese criterio es que no haga las cuentas de cabeza, y en esos casos no las hace.
+
+\textbf{Qué hicimos.} Añadimos un campo opcional \texttt{tool\_\allowbreak{}alternatives} a las tareas, que asocia una herramienta requerida con las que valen en su lugar en esa tarea. Lo pusimos solo donde la conversión es un factor de escala: t10 y t12 en \texttt{tasks.jsonl}, y o09, o10, o11, o12 y o20 en \texttt{tasks\_\allowbreak{}ood.jsonl}, con \texttt{\{"convert\_units":\ {[}"dose\_calculator"{]}\}}. Las tareas de borde no lo llevan y las de CIMA (t14, t15, o14 y o15) tampoco, porque el enunciado pide consultar CIMA y no es lo mismo que leer la base de conocimiento. El comprobador es \texttt{required\_\allowbreak{}tools\_\allowbreak{}met} en \texttt{agent/\allowbreak{}evaluate.py}; \texttt{required\_\allowbreak{}tools\_\allowbreak{}used} usa las alternativas y \texttt{required\_\allowbreak{}tools\_\allowbreak{}used\_\allowbreak{}strict} guarda el criterio anterior. \texttt{agent.rescore} vuelve a calcular los dos campos a partir de las herramientas guardadas en cada fila, y \texttt{agent.validate\_\allowbreak{}bench} comprueba que el campo esté bien formado. No cambia ninguna tarea, ningún check ni el agente.
+
+Para ver el efecto sobre los informes que ya teníamos:
+
+\begin{lstlisting}
+uv run python -m agent.rescore --report reports/fix/vllm/fixvllm_vllm_added_for_comparison.json --out reports/fix/tool_alternatives/vllm_rescored.json
+uv run python -m agent.rescore --report reports/fix/ood/fixood_cuatro_cerebros.json --bench agent/bench/tasks_ood.jsonl --out reports/fix/tool_alternatives/ood_rescored.json
+\end{lstlisting}
+
+\textbf{Qué pasó.} El éxito fiel del \texttt{vllm} sube de 17/20 a 18/20 en \texttt{tasks.jsonl} (t12) y de 15/20 a 19/20 en \texttt{tasks\_\allowbreak{}ood.jsonl} (o09, o10, o11 y o20). Las tareas correctas que siguen sin contar como fieles son t14 y t15 en \texttt{tasks.jsonl}, y en el OOD solo falla o16, que no llega a responder. En \texttt{thinking} sube una tarea en tres de sus informes. La tasa de éxito de ningún cerebro cambia, porque solo se modifica qué se considera haber usado las herramientas. Los valores salen de \texttt{agent.rescore} y \texttt{agent.analyze\_\allowbreak{}eval} sobre los informes guardados, en \texttt{reports/\allowbreak{}fix/\allowbreak{}tool\_\allowbreak{}alternatives/\allowbreak{}}. En el OOD \texttt{thinking} pasa de 2/20 a 3/20 de éxito fiel y los otros cerebros no cambian.
+
+\textbf{Qué concluimos.} El éxito fiel del \texttt{vllm} en el OOD es 95 \% y no 75 \%, y la diferencia era del criterio y no del agente. Dejamos la decisión sobre t14, t15, o14 y o15 abierta: el \texttt{vllm} no llama a CIMA en t14 y t15 aunque el enunciado se lo pida, y como esos datos están en la base de conocimiento el resultado es correcto. Si se quisiera aceptarlo, bastaría añadir \texttt{\{"search\_medication\_cima":\ {[}"search\_knowledge\_base"{]}\}} a esas dos tareas (no a o14 y o15, cuyos fármacos no están en el corpus).
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsubsection{\texorpdfstring{2026-11-23 · Proyecto final · Repeticiones de \texttt{thinking} y límite de tokens}{2026-11-23 · Proyecto final · Repeticiones de thinking y límite de tokens}}
+
+\textbf{Qué queríamos saber.} Dos cosas. Cuánto cambia el resultado de \texttt{thinking} entre ejecuciones del mismo agente, para saber cuántas tareas de diferencia hacen falta para decir que algo ha cambiado. Y si el límite de tokens de los cerebros locales (1024, frente a los 4096 del \texttt{vllm}) explica parte de la distancia con el \texttt{vllm}, que comparamos con límites distintos.
+
+\textbf{Qué hicimos.} Hicimos el límite de tokens configurable con la variable \texttt{ARCA\_\allowbreak{}MAX\_\allowbreak{}NEW\_\allowbreak{}TOKENS}, que vale 1024 si no se define, y la guardamos en el \texttt{config} de cada informe. Ejecutamos \texttt{thinking} tres veces con 1024 y una con 4096, en \texttt{tasks.jsonl} y en \texttt{tasks\_\allowbreak{}ood.jsonl}, con el comando
+
+\begin{lstlisting}
+make bench FIX=repeticiones LABEL=tasks_1024_a BRAINS=thinking
+make bench FIX=repeticiones LABEL=ood_4096_a BRAINS=thinking ARCA_MAX_NEW_TOKENS=4096 BENCH=agent/bench/tasks_ood.jsonl
+\end{lstlisting}
+
+(y las demás combinaciones). Para juntar las ejecuciones añadimos \texttt{agent/\allowbreak{}aggregate\_\allowbreak{}runs.py}, que da la media y el rango de cada métrica y cuenta las tareas que se aciertan siempre, a veces o nunca:
+
+\begin{lstlisting}
+python -m agent.aggregate_runs --brain thinking --group tasks_1024 <tres informes> --group tasks_4096 <informe> ...
+\end{lstlisting}
+
+El resultado está en \texttt{reports/\allowbreak{}fix/\allowbreak{}repeticiones/\allowbreak{}resumen.md}.
+
+\textbf{Qué pasó.} Cada celda es la media de las ejecuciones y, entre corchetes, el valor más bajo y el más alto.
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Métrica
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+tasks, 1024 (3 ejec.)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+tasks, 4096 (1 ejec.)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+OOD, 1024 (3 ejec.)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+OOD, 4096 (1 ejec.)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Éxito en las tareas principales & 67 \% {[}65-70 \%{]} & 70 \% & 47 \% {[}40-50 \%{]} & 40 \% \\
+Éxito fiel & 15 \% {[}15-15 \%{]} & 20 \% & 8 \% {[}5-10 \%{]} & 15 \% \\
+Casos de borde acertados & 73 \% {[}60-80 \%{]} & 100 \% & 53 \% {[}40-60 \%{]} & 60 \% \\
+Pasos sin llamada válida & 5 \% {[}0-12 \%{]} & 0 \% & 13 \% {[}11-14 \%{]} & 5 \% \\
+Correcto y trazable & 59 \% {[}56-61 \%{]} & 61 \% & 46 \% {[}39-50 \%{]} & 39 \% \\
+Tokens medios & 11113 & 11456 & 14041 & 13349 \\
+Latencia media por tarea & 86 s & 98 s & 84 s & 97 s \\
+\end{longtable}
+}
+
+{\def\LTcaptype{none} % do not increment counter
+\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Tareas principales
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+tasks, 1024
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+tasks, 4096
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+OOD, 1024
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+OOD, 4096
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Acertadas en todas las ejecuciones & 13 & 14 & 8 & 8 \\
+Acertadas solo en algunas & 1 & - & 2 & - \\
+Falladas en todas & 6 & 6 & 10 & 12 \\
+\end{longtable}
+}
+
+Entre ejecuciones con el mismo límite cambia como mucho una tarea en \texttt{tasks.jsonl} y dos en el OOD. Con 4096 tokens el éxito de \texttt{thinking} es el mismo (70 \% y 40 \%, dentro del rango de 1024). Los tokens medios por tarea tampoco suben, lo que sugiere que el límite de 1024 casi nunca corta una respuesta. La latencia sale mucho más alta que en el informe del banco OOD (unos 85 s frente a 24 s) con los mismos tokens, porque depende de la GPU de cada sesión.
+
+\textbf{Qué concluimos.} Las tres ejecuciones se hicieron en la misma DGX, así que el rango solo recoge la variación dentro de una máquina. Entre sesiones vimos antes unas 3 tareas de variación, y esa es la que conviene usar como margen en el informe. Aun así, la caída de \texttt{thinking} de 67 \% a 47 \% entre \texttt{tasks.jsonl} y el OOD son unas 4 tareas, más que el ruido medido, así que el banco OOD es de verdad más difícil para \texttt{thinking}. Con estos datos no podemos decir si es por dificultad del banco o porque el prompt se ajustó a las tareas de \texttt{tasks.jsonl}. Dos de los ejemplos del prompt usan fármacos que también están en ese banco (amikacina y noradrenalina), y se puede probar a cambiarlos.
+
+El límite de tokens no explica la distancia con el \texttt{vllm}: con los mismos 4096 tokens, \texttt{thinking} sigue en 70 \% y 40 \%, frente a 100 \% y 95 \% del \texttt{vllm}. La diferencia viene del modelo. Las tareas que \texttt{thinking} falla siempre son 6 en \texttt{tasks.jsonl} y entre 10 y 12 en el OOD, y no se arreglan con más tokens, así que es ahí donde tiene sentido entrenar con las trazas del \texttt{vllm}.
+
+\subsubsection{\texorpdfstring{2026-11-24 · Proyecto final · SFT de \texttt{thinking} con trazas del \texttt{vllm}}{2026-11-24 · Proyecto final · SFT de thinking con trazas del vllm}}
+
+\textbf{Qué queríamos saber.} Si podemos mejorar al cerebro \texttt{thinking} (Qwen3-1.7B) entrenándolo con lo que hace el \texttt{vllm} (27B) en tareas de entrenamiento: buscar en la base de conocimiento, calcular con las herramientas, citar el fragmento y llamar a \texttt{final\_\allowbreak{}answer}. Lo comparamos con el mismo \texttt{thinking} sin entrenar.
+
+\textbf{Qué hicimos.}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{Tareas de entrenamiento.} \texttt{agent/\allowbreak{}make\_\allowbreak{}train\_\allowbreak{}tasks.py} genera \texttt{agent/\allowbreak{}bench/\allowbreak{}tasks\_\allowbreak{}train.jsonl} (104 tareas: 91 de una ficha, 6 de dos fichas, 5 largas y 2 de conversión), con los mismos comprobadores del banco. Al mirar por qué el \texttt{vllm} fallaba algunas, vimos que no eran errores del modelo sino enunciados mal puestos o un fallo del corpus: en la ficha de piperacilina pediátrica las tablas están aplanadas y la dosis aparece antes que su indicación, así que el retriever y el modelo la leen mal. Excluimos esa evidencia (\texttt{EXCLUDED\_\allowbreak{}EVIDENCE}, los ids quedan con huecos) y reescribimos los textos de potasio, meropenem y de las sumas de dos fármacos (``cuenta solo el antibiótico principal de cada una''). Este fallo del corpus es un buen ejemplo para el análisis de errores del informe.
+\item
+  \emph{Trazas.} \texttt{agent/\allowbreak{}generate\_\allowbreak{}traces.py} ejecuta cada tarea una vez con el \texttt{vllm} (temperatura 0, así que repetir daría la misma traza) y solo guarda la traza si cumple todo: respuesta correcta con el comprobador estricto, herramientas requeridas (con alternativas), citas válidas y de la evidencia, formato limpio (todas las llamadas con etiqueta, sin avisos ni llamadas repetidas ni resumen de memoria) y cada salida de menos de 3000 caracteres, para que \texttt{thinking} pueda reproducirla con su límite de 1024 tokens. Salieron 99 trazas de 104 (\texttt{agent/\allowbreak{}data/\allowbreak{}agent\_\allowbreak{}traces.jsonl}, y el motivo de cada descarte en \texttt{agent\_\allowbreak{}traces\_\allowbreak{}log.jsonl}). Las cinco rechazadas son x029 (un aviso de formato), x091 (sin la herramienta requerida) y las largas x106, x107 y x109 (la memoria resumió la conversación). Solo quedan dos tareas largas (x110 y x112).
+\item
+  \emph{Entrenamiento.} \texttt{agent/\allowbreak{}train\_\allowbreak{}sft.py}: un ejemplo por cada llamada al modelo, con el prompt renderizado con la plantilla de chat de Qwen3 (\texttt{enable\_\allowbreak{}thinking=\allowbreak{}True}) y la pérdida solo sobre lo que escribió el \texttt{vllm}. LoRA r=16 en todas las capas lineales, tasa de aprendizaje 1e-4, 3 épocas, lote 1 con acumulación 8, y un 15 \% de las trazas apartado por fármaco completo (dos tareas del mismo fármaco solo difieren en el peso, y apartar una y entrenar con su gemela haría la pérdida de validación demasiado optimista). Se entrena con el prompt sin ejemplos, así que el agente se evalúa con \texttt{FEW\_\allowbreak{}SHOT=\allowbreak{}False}. El primer intento se quedó sin memoria en la entropía cruzada (vocabulario de 152k tokens, secuencias de unos 7k), y lo resolvimos calculando los logits solo sobre la parte final (\texttt{logits\_\allowbreak{}to\_\allowbreak{}keep}). La pérdida de validación baja de 0,420 a 0,365 y 0,359 (entrenamiento 0,23). El adaptador está en \texttt{raquelfes11/\allowbreak{}dgm-arca-agent-sft-lora}.
+\item
+  \emph{Evaluación.} El modelo fusionado se evalúa en los dos bancos junto con un control, el mismo \texttt{thinking} sin entrenar y también sin ejemplos en el prompt:
+\end{enumerate}
+
+\begin{lstlisting}
+make bench FIX=agent_sft LABEL=sft_tasks BRAINS=thinking FEW_SHOT=False ARCA_THINKING_MODEL=rlm/weights/agent_sft_merged
+make bench FIX=agent_sft LABEL=control_ood BRAINS=thinking FEW_SHOT=False BENCH=agent/bench/tasks_ood.jsonl
+\end{lstlisting}
+
+Como el modelo salía peor que el control, repetimos con los checkpoints de la época 1 y 2 (\texttt{agent/\allowbreak{}merge\_\allowbreak{}adapter.py} los fusiona) para ver si era sobreajuste. Los informes están en \texttt{reports/\allowbreak{}fix/\allowbreak{}agent\_\allowbreak{}sft/\allowbreak{}}.
+
+\textbf{Qué pasó.} Cada celda es el número de tareas principales (de 20) en una sola ejecución. ``Truncadas'' son las tareas en las que algún paso llega al límite de 1024 tokens sin cerrar con una llamada.
+
+{\def\LTcaptype{none} % do not increment counter
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 16\tabcolsep) * \real{0.1111}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+tasks: éxito
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+fiel
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+trazable
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+truncadas
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+OOD: éxito
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+fiel
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+trazable
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+truncadas
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Control (sin entrenar, sin ejemplos) & 11 & 5 & 0 & 3 & 11 & 4 & 0 & 3 \\
+SFT, época 1 & 9 & 0 & 1 & 5 & 4 & 0 & 1 & 8 \\
+SFT, época 2 & 6 & 1 & 2 & 8 & 6 & 4 & 2 & 7 \\
+SFT, época 3 & 8 & 5 & 4 & 1 & 4 & 3 & 3 & 7 \\
+\end{longtable}
+}
+
+La referencia con ejemplos en el prompt y sin entrenar es 67 \% en \texttt{tasks.jsonl} y 47 \% en el OOD (tres ejecuciones). La trazabilidad del control es 0 porque, sin ejemplos, acierta pero no cita (9 y 11 de las 18 tareas que usan la base de conocimiento); el SFT de la época 3 cita bien el fragmento de la evidencia en 4 y 3.
+
+Al mirar los pasos sin llamada válida del SFT, casi todos son el mismo fallo: en el primer paso, justo después de la búsqueda automática, el \texttt{\textless{}think\textgreater{}} no se cierra y se repite (por ejemplo \texttt{=\allowbreak{}\ 240\ mg/\allowbreak{}min\ =\allowbreak{}\ 240\ mg/\allowbreak{}min\ =\allowbreak{}\ ...}) hasta agotar los 1024 tokens. Entonces el agente avisa de que falta la llamada, el modelo repite lo mismo (con temperatura 0 no puede hacer otra cosa) y se acaba la tarea. Cuando sí llega a escribir la llamada, usa bien la etiqueta (100 \% de las llamadas) y cita bien. En la época 1 pasa otra cosa: el modelo aprende el formato pero no el hábito de calcular, y responde con \texttt{final\_\allowbreak{}answer} haciendo la cuenta de cabeza (éxito fiel 0/20 en los dos bancos).
+
+Para saber si los pasos truncados eran bucles o razonamiento largo, repetimos el OOD con 2048 tokens (\texttt{ARCA\_\allowbreak{}MAX\_\allowbreak{}NEW\_\allowbreak{}TOKENS=\allowbreak{}2048}) para el SFT de la época 3 y para el control:
+
+{\def\LTcaptype{none} % do not increment counter
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+OOD, 2048 tokens
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+éxito
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+fiel
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+trazable (de 18)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+no llega a respuesta
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+latencia media
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Control & 11 & 4 & 0 & 0 & 97 s \\
+SFT, época 3 & 9 & 8 & 6 & 7 & 130 s \\
+\end{longtable}
+}
+
+El SFT recupera cinco tareas respecto a 1024 (de 4 a 9), así que parte de lo que parecían bucles era razonamiento largo. El éxito fiel pasa a ser el doble que el del control (8 frente a 4) y 6 respuestas son correctas y trazables, frente a ninguna del control. Aun así, en 6 tareas (o01, o07, o09, o12, o17 y o19) un paso sigue sin cerrarse con más de 5000 caracteres, y en tres de ellas (o07, o12 y o17) el texto es muy repetitivo (menos de 25 palabras distintas en las últimas 80), así que los bucles existen aunque son menos de los que parecían. El control no tiene ninguna. El control da el mismo éxito (11) con los dos límites.
+
+Repetimos lo mismo en \texttt{tasks.jsonl}:
+
+{\def\LTcaptype{none} % do not increment counter
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1667}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\texttt{tasks.jsonl}, 2048 tokens
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+éxito
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+fiel
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+trazable (de 18)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+no llega a respuesta
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+latencia media
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Control & 12 & 3 & 0 & 2 & 96 s \\
+SFT, época 3 & 7 & 4 & 4 & 10 & 110 s \\
+\end{longtable}
+}
+
+Aquí el límite de 2048 no recupera nada (el SFT tenía 8 con 1024 y tiene 7), y la distancia con el control es de cinco tareas. La causa es otra. Solo en tres tareas (t01, t10 y t16) un paso se queda sin cerrar; en seis tareas el modelo hace la misma llamada a una herramienta una y otra vez hasta que el agente la corta con el aviso de llamada repetida y el de bucle. Por ejemplo, en t02 calcula bien \texttt{15\ *\ 60\ /\allowbreak{}\ 2\ =\allowbreak{}\ 450} en el primer paso y repite exactamente esa llamada en los dos siguientes sin llamar nunca a \texttt{final\_\allowbreak{}answer}; en t05 pasa lo mismo con \texttt{1050\ /\allowbreak{}\ 50\ =\allowbreak{}\ 21}. En esas dos tareas el valor correcto ya estaba calculado y la tarea se pierde solo por no entregarlo. Este segundo fallo (llamada repetida) aparece en 7 y 6 tareas de \texttt{tasks.jsonl} con 1024 y 2048 tokens, y en 4 y 3 del OOD; el control no lo tiene en \texttt{tasks.jsonl} y lo tiene en 2 tareas del OOD (o19 y o20).
+
+Sumando los dos bancos con 2048 tokens, el SFT acierta 16 de 40 tareas frente a 23 del control, tiene éxito fiel en 12 frente a 7, y 10 de 36 respuestas correctas y trazables frente a 0 de 36.
+
+\textbf{Qué concluimos.} El SFT con estas 99 trazas no mejora el éxito de \texttt{thinking}, ni con el límite de 1024 tokens (ninguna época lo supera; en el OOD, 11 frente a 4-6) ni con 2048 (16 de 40 frente a 23 de 40 en los dos bancos). Lo que sí cambia es el comportamiento: el modelo usa las herramientas y cita el fragmento de la evidencia (con la época 3, entre un 17 \% y un 33 \% de las respuestas son correctas y trazables según el banco y el límite, frente a 0 \% del control), y en el OOD con 2048 su éxito fiel dobla al del control (8 frente a 4), aunque eso no se repite en \texttt{tasks.jsonl} (4 frente a 3). A cambio aparecen dos fallos que el modelo sin entrenar casi no tiene y que son de la misma familia: no saber parar. Uno es el bucle en el razonamiento (sobre todo en el OOD, de 6 a 8 tareas con cualquier época y límite), que no es sobreajuste ni se arregla del todo con más tokens. El otro es repetir la llamada a la herramienta en vez de dar la respuesta (sobre todo en \texttt{tasks.jsonl}). La explicación más probable es la falta de variedad de las trazas, que son casi todas de dosis por peso de 19 fármacos y de dos o tres pasos, y la decodificación con temperatura 0, que hace que un modelo que repite una vez ya no pueda salir; no lo hemos comprobado. Son resultados de una sola ejecución por modelo y 20 tareas, el 2048 se midió solo para la época 3, y la comparación con el \texttt{thinking} con ejemplos en el prompt (67 \% y 47 \%) no es directa, porque el SFT se entrena y se evalúa sin ejemplos. Queda como trabajo futuro entrenar con tareas más variadas y con trazas que acaben justo tras el resultado (escritas sin repetir fármacos ni formulaciones del banco OOD), y probar GRPO con la tasa de acierto de las herramientas como recompensa.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
 \endgroup
