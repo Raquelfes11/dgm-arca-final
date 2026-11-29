@@ -1,0 +1,286 @@
+\section{Proyecto final}
+\label{sec:proy-final}
+Como proyecto final hemos mejorado el rendimiento del agente diseñado para la práctica 
+de ARCA. Por lo tanto, nuestro problema sigue siendo ayudar a estudiantes de Enfermería a resolver 
+con rapidez y precisión cálculos de administración de medicación. Mantenemos la arquitectura 
+descrita en la Figura \ref{fig:arquitectura} con un único agente ReAct, que analiza texto y 
+tiene salida adicional en PDF. Adicionalmente, incluimos a los cerebros de razonamiento el Qwen3.8-27B-FP8.
+
+A continuación, explicamos los cambios implementados para mejorar el rendimiento del agente, 
+con nuestras hipótesis de partida, las decisiones de mejora tomadas y los resultados obtenidos.
+
+\subsection{Formato de las llamadas y búsqueda previa}
+\label{sec:pf-formato-ragmode}
+En la Sección \ref{sec:fase4-bucle-decisiones} decidimos aceptar \texttt{Action:} 
+como sustituto a \texttt{<tool\_call>} para ver si reducía el número de pasos sin llamada válida. Lo aceptamos si
+la llamada se realiza con nombres del registro de herramientas, fuera del bloque <think> y con la última llamada ganando si hay 
+varias. Sin embargo, al probarlo, el éxito no se mueve. Añadir un ejemplo completo en el prompt sí baja los pasos sin llamada válida 
+(de 3 de 11 a 0 de 11), aunque con una ejecución es una señal y no una medición. Por eso, mantenemos el sustituto y el prompt lo 
+dejamos intacto. La conclusión es que lo que queda en esas tareas ya no es de formato.
+
+Para saber cuánto esconde el respaldo, añadimos un campo call\_route (tag si la llamada sale de un bloque <tool\_call>, 
+fallback si sale de una línea Action:) y tres métricas nuevas en el análisis. En una ejecución de thinking, el 93\% de llamadas 
+válidas salen de la etiqueta. El problema dominante no es que el modelo escriba la llamada con otra 
+forma, sino que no escribe ninguna: el 27\% de los pasos no tienen llamada válida y el cumplimiento del formato es del 68\%. El aviso 
+que da el agente tras el primer fallo recupera 8 de los 9 fallos, que es lo que impide que esos pasos se conviertan en 
+tareas perdidas.
+
+Otra mejora que incluimos fue buscar en la base de conocimiento desde el código, antes del primer paso del modelo. Con 
+rag\_mode="auto" el agente llama a search\_knowledge\_base con el enunciado entero (top\_k=5) y mete la llamada y su resultado en 
+la conversación como si el modelo la hubiera pedido, sin gastar ninguno de los max\_steps y marcando el paso como automatic=True. Además 
+impusimos un top\_k mínimo de 3, porque el modelo pide a menudo 1 y se queda con el pasaje equivocado. Comparamos tres brazos con 
+thinking en las 20 tareas principales: el modelo solo, con la base como herramienta y con la búsqueda automática. El éxito sube del 10\% 
+al 25\% y al 45\%, y el coste baja de 11305 a 8252 tokens y de 3,5 a 1,9 pasos, porque el modelo ya no tiene 
+que buscar y reintentar. Dejamos auto como valor por defecto del agente.
+
+El arreglo también dejó tres límites a la vista. Casi ningún acierto es fiel: 8 de los 9 aciertos de auto no usan dose\_calculator. 
+Ninguna respuesta cita un pasaje en ningún brazo, aunque el prompt lo pide. Y aparece un riesgo nuevo, el de dar por hecho lo que 
+no se ha hecho: con los pasajes delante el modelo escribe que CIMA no tiene un medicamento sin haberla consultado (t25) o que ha 
+generado el PDF sin llamar a la herramienta (t23). Son respuestas que parecen fiables y no lo son.
+
+Después revisamos los casos de borde. Anteriormente, el comprobador daba 1 de 5 en los tres brazos, pero al leer las respuestas 
+vimos rechazos correctos que se contaban como fallos, porque la expresión regular no reconocía variantes como "no se encontró", 
+"no menciona" o "no tengo". Ampliamos la expresión de t21, t22 y t25 y endurecimos t22: además de rechazar, la respuesta no 
+puede dar ninguna duración, para que un "no consta, pero se conserva 2 años" no pase por un rechazo. Para no repetir las 
+ejecuciones escribimos \texttt{agent/rescore.py}, que puntúa de nuevo un informe sin ejecutar ningún modelo.
+
+Con el comprobador corregido, los casos de borde pasan de 1 a 3 de 5 en los brazos tool y auto y se quedan en 1 de 5 
+en solo. Las respuestas inventadas siguen fallando. 
+La conclusión es que previamente infravalorábamos el efecto de tener la base de conocimiento, y que ayuda a rechazar lo que no está, 
+aunque con cinco tareas son diferencias de una o dos y no una medición.
+
+\subsection{Mejora del retriever}
+Teníamos la hipótesis de que en solo 7 de las 20 tareas principales llegaban todas las evidencias al top-5 debido a que no se podía 
+deducir a qué fármaco estaba asociado cada chunk. Por ello, decidimos cambiar el encabezado de los chunks para que incluyesen también 
+el nombre del medicamento. Debido a que cambiamos la composición de los chunks, realizamos de nuevo las pruebas para determinar los 
+mejores thresholds y concluimos que el MRR de los modelos mejora con tan solo aumentar el chunk\_size a 900. Después, comprobamos si 
+mejora el rendimiento del agente y obtenemos que mejora la recuperación del 7 inicial (10 con las mejoras de \ref{sec:pf-formato-ragmode}) 
+a 11 por lo que decidimos mantener esta mejora. Los resultados del agente sobre las tareas son equiparables a los 
+obtenidos con las mejoras de la sección anterior. 
+
+\subsection{Filtrado por fármaco}
+Hasta ahora, una sola búsqueda con el enunciado entero no cubría las tareas con varios fármacos y a veces traía pasajes 
+de otro fármaco con un nombre parecido. Creamos rag/drugs.py, cuya lista de fármacos sale de los nombres de los ficheros del corpus, 
+con un diccionario de alias para lo que escribe un estudiante (adrenalina por epinefrina, paracetamol por acetaminofén). 
+DrugAwareRetriever envuelve al retriever: si la pregunta no nombra fármacos hace la búsqueda normal, y si los nombra, los busca 
+como palabras enteras, filtra el ranking por fichero y se queda con max(2, ceil(top\_k / n\_fármacos)) pasajes de cada uno. 
+Se apaga con ARCA\_DRUG\_FILTER=0 para poder comparar.
+
+El filtro tiene un coste: al pedir el ranking de todo el corpus, el HybridRetriever normaliza las puntuaciones sobre todos los 
+chunks y cambia el orden dentro de la ficha incluso con un solo fármaco. Lo dejamos activado por defecto y anotamos como 
+corrección quedarnos primero con el top-k normal de los fármacos detectados. Lo que sigue fallando es del modelo (lectura y 
+unidades) y no de la recuperación.
+
+Medimos la recuperación con validate\_bench --retrieval y el agente con thinking en modo auto, con tres ejecuciones con filtro y tres 
+sin él. La recuperación es determinista y mejora de forma clara: las tareas con toda la evidencia en el top 5 pasan de 7 a 10 de 20 y 
+los pasajes con evidencia de 13 a 20 de 33. En el agente, el éxito sube de 9,0 a 10,7 de media sobre 20, un cambio dentro del ruido 
+entre ejecuciones (alrededor de ±3 tareas), y el éxito fiel pasa de 1,7 a 4,3 con rangos que no se solapan (1-2 frente a 3-5), que es 
+la señal más limpia. El filtro tiene un coste: al pedir el ranking de todo el corpus, el HybridRetriever normaliza las puntuaciones 
+sobre todos los chunks y cambia el orden dentro de la ficha incluso con un solo fármaco. Lo dejamos activado por defecto y anotamos 
+como corrección quedarnos primero con el top-k normal de los fármacos detectados. Lo que sigue fallando es del modelo, que se equivoca 
+al leer o con las unidades, y no de la recuperación.
+
+\subsection{Control de ejecución de herramientas según la petición del usuario}
+Cuando el agente no podía ejecutar tools respondía con un mensaje de éxito como indicando que sí había podido ejecutar la tool 
+(el caso de create\_preparation\_sheet que habíamos puesto anteriormente que devolviera un error de que no se podía ejecutar). Eso estaba 
+mal. Ahora el agente comprueba si el mensaje del usuario pedía la hoja y si la pidió, la ejecuta y se genera el PDF. Si el agente llama 
+a la herramienta sin que lo haya pedido el usuario, la herramienta se bloquea y el modelo recibe una observación indicando que la 
+acción no se realizó.
+
+\subsection{Few shot agent}
+Otra hipótesis que teníamos es que si incluíamos al agente en su prompt varios ejemplos de cómo hacer el bucle ReAct (few shot), este 
+obtendría mejores resultados. Por lo tanto, incluimos tres ejemplos que mostraban la tarea y cómo el modelo piensa (Thought: ), 
+hace una llamada con las etiquetas de <tool\_call> y recibe una observación sobre la que volverá a pensar. También le enseñamos 
+cómo va a recibir las citas y los chunks y cómo para terminar el bucle debe hacer una llamada a final\_answer con su respuesta final. Los 
+resultados (Tabla \ref{tab:resultados-few-shot}) muestran como el few shot mejora el éxito de las tareas principales de nuestro mejor 
+cerebro, el thinking. Además, el formato de las llamadas es siempre correcto.
+
+\subsection{Evaluación más estricta de unidades y citas}
+Para obtener una evaluación más fiel, modificamos la evaluación de la respuesta del agente para evaluar también las unidades y chequear 
+que el número identificado como la respuesta sea verdaderamente la respuesta del agente. Esto se debe a que la solución real puede que 
+se estuviese identificando en el identificador de la cita del chunk o en un paso intermedio.
+
+Analizando los lucky hits que teníamos debido a esos errores, identificamos que el agente no estaba siguiendo el formato de citación que 
+se utiliza para mandarle los chunks. Por lo tanto, lo siguiente que hicimos fue añadir un chequeador de citas. Este nos mostró que el 
+agente actual se inventaba un 89\% de las citas. Este comportamiento se debía a que el formato que se indicaba en los ejemplos del 
+prompt era distinto al que espera el evaluador de citas. 
+
+Al modificar los ejemplos, el agente demuestra ser capaz de citar con un formato válido y, en casi la mitad de las tareas, es 
+capaz de citar correctamente el fragmento correcto con el formato indicado. En un 17\% de las preguntas, el agente no citaba todo lo 
+que tenía que citar porque debía obtener información de varios medicamentos y solo era capaz de trabajar con el primero. Por lo tanto, 
+decidimos incluir un nuevo ejemplo al prompt que le enseñase cómo debía realizar llamadas a las herramientas necesarias con todos 
+los medicamentos que le pidiese el usuario. Con el nuevo prompt, el agente pasa de citar bien un 44\% de las tareas a un 67\% por 
+lo que decidimos seguir adelante con este prompt.
+
+\subsection{Cerebro vLLM}
+Añadimos un cuarto cerebro al agente, que usa el servicio central de inferencia (Qwen3.8-27B-FP8) a través del endpoint 
+/completions, en localhost puerto 8001, identificándonos con la API key proporcionada.
+
+Antes de los experimentos corregimos dos falsos negativos del banco: t21, cuya respuesta correcta no encajaba con las 
+expresiones aceptadas, y t23, cuya respuesta esperada se escribió cuando create\_preparation\_sheet se bloqueaba por defecto, 
+cuando ahora la herramienta sí se ejecuta y puede generarse la hoja.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c c c}
+      \toprule
+      \textbf{Métrica} & \textbf{base} & \textbf{rlm} & \textbf{thinking} & \textbf{vllm} \\
+      \midrule
+      Éxito & 6/20 (30\%) & 9/20 (45\%) & 14/20 (70\%) & 20/20 (100\%) \\
+      Éxito fiel (correcto y con las herramientas requeridas) & 1/20 (5\%) & 0/20 (0\%) & 4/20 (20\%) & 17/20 (85\%) \\
+      Casos de borde acertados & 0/5 (0\%) & 2/5 (40\%) & 3/5 (60\%) & 5/5 (100\%) \\
+      Pasos medios & 1,1 & 1,1 & 1,7 & 2,6 \\
+      Tokens medios & 6558 & 6674 & 11433 & 16862 \\
+      \bottomrule
+    \end{tabularx}
+    \caption{Rendimiento de los 4 cerebros en el banco de 20 tareas principales.}
+    \label{tab:rendimiento-cerebros}
+\end{table}
+Los resultados (Tabla \ref{tab:rendimiento-cerebros}) no son del todo justos porque usamos un MAX\_NEW\_TOKENS distinto para el vllm 
+y para base, rlm, y thinking. Para vllm usamos 4096 mientras que para los demás usamos 1024. Esto se debe a que, con 1024 tokens, al 
+vllm le faltaban tokens para llegar a dar la respuesta (correcta en la mayoría de los casos), pero 
+en todas las ejecuciones iba bien encaminado.
+
+Vimos que las tareas que no cuentan como éxito fiel parecen falsos negativos del criterio required\_tools, 
+como explicamos en la Sección \ref{sec:pf-exito-fiel}. En ningún caso el modelo inventa datos ni calcula de cabeza.
+
+La diferencia también se nota en la trazabilidad de las citas. El vllm cita bien en el 
+100\% de las tareas que necesitan la base de conocimiento, frente al 67\% de thinking (véase Tabla \ref{tab:calidad-citas}).
+
+Parece que el cerebro limitaba el rendimiento del agente y lo dejamos como cerebro por defecto. Sin embargo, la comparación 
+no aísla el tamaño del modelo del resto de factores, como el servicio de inferencia o el límite de tokens, y el vllm necesita más 
+pasos y más tokens por tarea.
+
+\subsection{Banco OOD y comprobación de sobreajuste al banco original}
+Como habíamos iterado sobre las 25 tareas de tasks.jsonl, creamos un banco fuera de distribución, con 25 tareas nuevas, todas las 
+cuales necesitan de al menos 2 herramientas distintas: 20 principales y 5 de borde. Los tipos de las principales son los mismos que 
+los del banco original. Para ello, usamos medicamentos y secciones de ficha que no aparecen en el banco original, y datos de CIMA en 
+vivo de fármacos que no están en el corpus. 
+
+El orden de los cerebros se mantiene y vllm es el único que conserva su rendimiento (Tabla \ref{tab:original-vs-ood}), con un 95\% 
+frente al 100\% anterior. Los demás caen mucho: thinking pasa del 70\% al 45\%, y rlm del 45\% al 20\%. No vemos una señal de 
+sobreajuste en vllm. Además es el más rápido, con 12.7 s de media, creemos que porque es una llamada a un servicio y no se ejecuta 
+en local como los demás. rlm es el más lento, con 49.8s.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c c c}
+      \toprule
+      \textbf{Métrica} & \textbf{base} & \textbf{rlm} & \textbf{thinking} & \textbf{vllm} \\
+      \midrule
+      Éxito (banco OOD)
+        & 15\% & 20\% & 45\% & 95\% \\
+      Éxito fiel (OOD)
+        & 0\% & 0\% & 10\% & 75\% \\
+      Correcto y trazable (citas válidas y de la evidencia) OOD
+        & 11\% & 11\% & 44\% & 83\% \\
+      Latencia media por tarea OOD
+        & 30,9\,s & 49,8\,s & 24,2\,s & 12,7\,s \\
+      \bottomrule
+    \end{tabularx}
+    \caption{Comparación entre el banco original y el banco OOD.}
+    \label{tab:original-vs-ood}
+\end{table}
+Las tareas OOD que no cuentan como éxito fiel parecen falsos negativos del criterio required\_tools 
+(véase la Sección \ref{sec:pf-exito-fiel}). La tarea o16 es la única
+en la que el vllm no llega a responder. Esto se debe a que el agente no encuentra coincidencias en la base de datos con el principio 
+activo del fármaco. Cuando busca por el nombre comercial sí que lo encuentra. Por eso creemos que se resolvería añadiendo a la cabecera 
+de cada chunk el nombre del principio activo además del nombre comercial. La pregunta o24 está mal formulada ya que le pedimos que 
+haga una conversión entre dos unidades aparentemente no relacionadas (UI y g) sin darnos cuenta de que precisamente para ese 
+fármaco esa conversión está en la base de datos.
+
+\subsection{Herramientas requeridas con alternativas: el éxito fiel}
+\label{sec:pf-exito-fiel}
+El éxito fiel exige que el agente haya usado herramientas específicas, para comprobar que no hace 
+las cuentas de cabeza. Al revisar las entradas del vLLM y del banco OOD (t12, t14, t15 y o09, o10, o11, o20) vimos que varias tareas 
+correctas no contaban como fieles por una cuestión del criterio: el modelo resolvía la conversión de unidades con dose\_calculator, 
+que ya incluye el factor de escala, y no llamaba a convert\_units, que figuraba como requerida. Por tanto, queríamos ver 
+si el éxito fiel del vllm estaba siendo infravalorado.
+
+Modificamos las tareas para permitir que la conversión de un factor escala pudiese realizarse como un cálculo. Dejamos fuera 
+los casos de borde y las tareas que piden consultar CIMA, porque consultar CIMA no es lo mismo que leer la base de conocimiento. 
+
+Al puntuar de nuevo los informes que teníamos, el éxito fiel del vllm sube de 17 a 18 de 20 en tasks.jsonl y de 15 a 19 de 20 
+en tasks\_ood.jsonl, lo que lo deja en el 95\% en lugar del 75\%. En thinking sube una tarea en tres de sus informes y en el banco 
+fuera de distribución pasa de 2 a 3 de 20. Concluimos que esa diferencia era del criterio y no del agente. En t14 y t15, el vllm no 
+llama a CIMA aunque el enunciado se lo pide, y como esos datos están en la base de conocimiento 
+el resultado es correcto, pero contárselo como fiel implicaría aceptar search\_knowledge\_base como alternativa de 
+search\_medication\_cima e iría en contra de la petición.
+
+\subsection{Repeticiones y límite de tokens}
+Con un banco de 20 tareas, una diferencia de una o dos tareas entre dos configuraciones puede ser ruido, y hasta ahora no sabíamos 
+cuánto. Este bloque busca responder a dos preguntas: cuánto cambia el resultado de thinking entre ejecuciones del mismo agente, 
+para saber cuántas tareas de diferencia hacen falta para afirmar que algo ha cambiado, y si el límite de tokens de los cerebros 
+locales (1024, frente a los 4096 del vllm) explica parte de la distancia que los separa.
+
+Ejecutamos thinking tres veces con 1024 tokens y una con 4096, tanto en tasks.jsonl como en tasks\_ood.jsonl. Después, calculamos 
+la media y el rango de cada métrica y cuentamos las tareas que se aciertan siempre, a veces o nunca. 
+Con 1024 tokens el éxito de thinking es del 67\% (rango 65-70\%) en tasks.jsonl y del 47\% (40-50\%) en el banco fuera de distribución. 
+Entre ejecuciones con el mismo límite cambia como mucho una tarea en tasks.jsonl y dos en el OOD, y con 4096 tokens el éxito es el 
+mismo (70\% y 40\%, dentro del rango de 1024). Los tokens medios por tarea tampoco suben, 
+lo que sugiere que el límite de 1024 casi nunca corta una respuesta. 
+
+Todas las ejecuciones se hicieron en la misma DGX, así que el rango solo recoge la variación dentro de una máquina. Entre sesiones 
+habíamos visto unas 3 tareas de variación, y esa es la que usamos como margen al comparar. Aun así, la caída de thinking del 67\% 
+al 47\% entre tasks.jsonl y el OOD son unas 4 tareas, más que el ruido medido, de modo que el banco fuera de distribución es más 
+difícil para thinking. No podemos decir si es por la dificultad del banco o porque el prompt se ajustó a las tareas principales, 
+ya que dos de sus ejemplos usan fármacos que también están en el OOD (amikacina y noradrenalina), y queda por probar cambiándolos. 
+El límite de tokens no explica la distancia con el vllm: con los mismos 4096 tokens thinking se queda en 70\% y 40\%, frente al 100\% 
+y 95\% del vllm. Las tareas que thinking falla siempre no se arreglan con más tokens, y 
+es ahí donde tiene sentido entrenar con las trazas del vllm, que es lo que hicimos en el bloque siguiente.
+
+\subsection{Generación de trazas y SFT de thinking}
+El último bloque intenta cerrar parte de la distancia entre thinking (Qwen3-1.7B) y el vllm (27B) entrenando al pequeño con lo que 
+hace el grande: buscar en la base de conocimiento, calcular con las herramientas, citar el fragmento y llamar a final\_answer. 
+Para ello generamos 104 tareas nuevas, con los mismos comprobadores del banco. Al revisar por qué el vllm fallaba algunas, vimos que 
+eran enunciados mal puestos y un fallo del corpus (en la ficha de piperacilina pediátrica la dosis aparece antes que su indicación), 
+así que excluimos esa evidencia y reescribimos los enunciados afectados.
+
+A continuación, ejecutamos cada tarea una vez con el vllm, con temperatura 0, y guardamos la traza solo si la respuesta es 
+correcta con el comprobador estricto, usa las herramientas requeridas, tiene citas válidas y de la evidencia, el formato es 
+correcto y la salida tiene menos de 3000 caracteres, para que thinking pueda reproducirla con su límite de tokens. 
+Salieron 99 trazas de 104. Después entrenamos con un ejemplo por llamada al modelo, con el prompt renderizado con la plantilla 
+de chat de Qwen3 y la pérdida sobre lo que escribió el vllm, con LoRA de rango 16 en todas las capas lineales, tasa de 
+aprendizaje 1e-4 y 3 épocas. Apartamos el 15\% de las trazas para validación, separándolas por fármaco, para que la pérdida de 
+validación no fuese demasiado optimista, y para reducir el uso de memoria calculamos los logits solo sobre la parte final. 
+La pérdida de validación baja de 0,420 a 0,365 y 0,359. Lo fusionamos con el modelo base para evaluarlo como un cerebro más.
+
+Lo comparamos con el mismo thinking sin entrenar y sin ejemplos en el prompt (el SFT se entrena sin ellos), en una sola ejecución 
+por modelo. Con el límite de 1024 tokens ninguna época supera al control. Al mirar los fallos, casi todos son el mismo: justo tras 
+la búsqueda automática el razonamiento no se cierra y se repite hasta agotar el límite, y con temperatura 0 el aviso del agente no 
+cambia nada. Cuando sí llega a escribir la llamada la formatea bien y cita bien. Para comprobar si eran bucles 
+o razonamiento largo, repetimos con 2048 tokens para la época 3 y el control. En el OOD el SFT recupera cinco tareas (de 4 a 9 de 
+20), su éxito fiel dobla al del control (8 frente a 4) y 6 respuestas son correctas y trazables frente a ninguna del control, 
+aunque en 6 tareas el razonamiento sigue sin cerrarse. En tasks.jsonl más tokens no ayudan (7 frente a 12 del control), porque 
+aparece otro fallo: en seis tareas el modelo repite la misma llamada a una herramienta hasta que el agente la corta, incluso 
+cuando ya tenía el valor correcto calculado y solo faltaba entregarlo. Sumando los dos bancos, el SFT acierta 
+16/40 tareas frente a 23 del control, con éxito fiel en 12 frente a 7; además, 10/36 respuestas son correctas y trazables 
+frente a 0.
+
+La conclusión es un resultado negativo con diagnóstico. El SFT con 99 trazas no mejora el éxito de thinking, pero sí cambia su 
+comportamiento: usa las herramientas y cita el fragmento de la evidencia, algo que el modelo sin entrenar casi nunca hace sin 
+ejemplos. A cambio aparece una familia de fallos de “no saber parar”, bucles de razonamiento sobre todo en el OOD y llamadas 
+repetidas sobre todo en tasks.jsonl. Pensamos al principio que era sobreajuste, pero las épocas 1, 2 y 3 no muestran ninguna 
+tendencia y lo descartamos. La explicación más probable es la falta de variedad de las trazas, casi todas de dosis por peso de 
+19 fármacos y de dos o tres pasos, junto con la decodificación a temperatura 0, que impide salir a un modelo que ya ha empezado 
+a repetir; no la hemos comprobado. Son resultados de una ejecución por modelo y 20 tareas, el límite de 2048 solo se midió para 
+la época 3, y la comparación con el thinking con ejemplos en el prompt no es directa. Como trabajo futuro quedan entrenar con tareas 
+más variadas y con trazas que acaben justo tras el resultado, y probar GRPO con la tasa de acierto de las herramientas como recompensa. 
+
+\subsection{Escalabilidad y paso a producción}
+Para llevar el sistema a producción haría falta un servicio de inferencia propio y estable. Hoy el mejor cerebro depende del 
+servicio central de inferencia, accesible con una API key en localhost, y la latencia de los cerebros locales cambia con la GPU 
+de cada sesión, así que habría que fijar el hardware, dimensionarlo para varios estudiantes a la vez y medir latencias con carga 
+real. En segundo lugar, el corpus de fichas debería mantenerse actualizado y validarse al indexarlo, porque un fallo de las fichas llega 
+directamente a la respuesta. Por último, un entorno real exigiría registrar cada traza y ejecutar el banco de tareas, incluido el OOD, 
+en cada cambio, para detectar \textit{data drift}.
+
+\subsection{Limitaciones actuales del sistema}
+La principal limitación es que el sistema calcula dosis y no puede sustituir la revisión de un profesional: incluso el mejor 
+cerebro falla alguna vez, y los cerebros pequeños fallan más de la mitad en el banco OOD, en ocasiones con respuestas que 
+parecen fiables. Los bancos son pequeños, por lo que diferencias de dos o tres tareas son ruido y las conclusiones tienen poca 
+potencia estadística. La recuperación sigue sin traer toda la evidencia en parte de las tareas, y puede fallar cuando la consulta 
+usa el principio activo y no el nombre comercial (o16). Además, el cerebro que mejor funciona necesita más pasos y más tokens por 
+tarea, y el SFT del modelo pequeño no cerró la distancia: aparecieron bucles de razonamiento y llamadas repetidas.
