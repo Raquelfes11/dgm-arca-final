@@ -35,6 +35,10 @@ reports/*.csv
 *.out
 *.toc
 *.synctex.gz
+*.fls
+*.bbl
+*.blg
+*.fdb_latexmk
 
 # Herramientas
 .pytest_cache/
